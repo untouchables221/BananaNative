@@ -270,6 +270,11 @@ HLE_FORCE("_ZN2nn2oe16GetOperationModeEv", "operation mode query; a fixed value 
 //   (table main+0xada6d0, else 1280x720). Handheld with Boost: no TV calibration on a phone, full-size drawing
 // A game with a render_cfg row (hle_render.c): the player's graphics quality gives the performance mode, and this call writes the render configurations the game reads next.
 // Weak defaults for builds without hle_render.c (the unit tests that include this file)
+#ifndef dm_sdk_ounce
+__attribute__((weak)) int dm_sdk_ounce(void) { return 0; }
+#endif
+// The default display resolution in an operation mode is 1080p (1) or 720p (0). Switch 1: 1080p docked, 720p handheld; Switch 2 (Ounce): its built-in panel is 1080p too (as vi::QueryDisplayBufferMaxResolution)
+static int defres_fhd(int mode) { return mode == 1 || dm_sdk_ounce(); }
 __attribute__((weak)) int dm_render_perf_mode(void) { return -1; }
 __attribute__((weak)) int dm_render_active(void) { return 0; }
 __attribute__((weak)) int dm_render_script(const char *key, int v) { (void)key; (void)v; return 0; }
@@ -277,7 +282,7 @@ HLE_FORCE("_ZN2nn2oe18GetPerformanceModeEv", "performance mode query; same as th
     int r = dm_render_perf_mode(); return r >= 0 ? r : DM_GAME_PERF_BOOST ? 1 : opmode();
 }
 // SDK 11 calls of Monster Hunter Rise: the CPU overclock query reads an apm session the host never opened (null read in sdk+0x35258 at the start of nnMain, main+0x6bc8650);
-// the default display resolution is the TV's (1080p docked) or the panel's (720p handheld) and only changes with the operation mode
+// the default display resolution is the TV's (1080p docked) or the panel's (720p handheld on Switch 1, 1080p on Switch 2) and only changes with the operation mode
 // Taiko Risshiden V DX (SDK 12.3.3) turns it on in nnMain (main+0x2e1e4c): the setter goes through the same apm session (null read at sdk+0x362b8). The host does not scale clocks;
 // the query reports what was set, as apm does
 static unsigned char g_cpu_oc;
@@ -308,7 +313,7 @@ HLE_FORCE("_ZN2nn2oe23GetCurrentGraphicsScaleEv", "graphics scale (Switch 2, thr
 HLE_FORCE("_ZN2nn2oe28GetGraphicsScalingParametersEv", "graphics scaling parameters (Switch 2, through am): 10 / 20 / 30 for graphics scale 0 / 1 / 2", unsigned, h_oe_GfxScaleParams, void) { return 10u * (gfx_scale() + 1); }
 HLE_FORCE("_ZN2nn2oe42SetGraphicsScaleChangedNotificationEnabledEb", "graphics scale change notification switch (Switch 2, through am): message 300",
           void, h_oe_GfxScaleNotify, unsigned on) { g_ntf_gfxscale = on & 0xff; }
-// Default display resolution change events the game asked for (GetDefaultDisplayResolutionChangeEvent): signalled when an operation mode change changes the resolution
+// Default display resolution change events the game asked for (GetDefaultDisplayResolutionChangeEvent): signalled when an operation mode change changes the resolution (defres_fhd: on Switch 2 it never does)
 #define DEFRES_EV 4
 static void *g_defres_ev[DEFRES_EV]; static _Atomic int g_defres_n;
 // Operation mode and graphics scale changes, as the console makes them (docking, the system's graphics settings): the whole new state first, then one notification per query
@@ -330,7 +335,7 @@ static void oe_state_set(int m, int scale, int64_t size) {
     if (nm != om) {
         if (g_ntf_opmode) mq_push(MSG_OPMODE);
         if (g_ntf_perfmode && !DM_GAME_PERF_BOOST) mq_push(MSG_PERFMODE);   // the performance mode follows the operation mode (profile perf_mode boost: always Boost, it does not change)
-        int n = atomic_load(&g_defres_n); for (int i = 0; i < n; i++) hle_signal_system_event(g_defres_ev[i]);
+        if (defres_fhd(nm) != defres_fhd(om)) { int n = atomic_load(&g_defres_n); for (int i = 0; i < n; i++) hle_signal_system_event(g_defres_ev[i]); }
         dm_hid_opmode_changed();   // player 1's controller moves between No1 and Handheld with the mode: the style events fire, as on the console
     }
     if ((scale_changed || size_changed) && g_ntf_gfxscale) mq_push(MSG_GFXSCALE);
@@ -390,10 +395,10 @@ HLE_FORCE_BIG("_ZN2nn2gs3sdk26SetGraphicsFrameLengthModeENS1_23GraphicsFrameLeng
           void, h_gs_FrameLength, int mode) {
     static int last = -1; if (mode != last) { LOG("gs: graphics frame length mode %d (0 auto, 1 30 fps, 2 60 fps, 3 120 fps)", mode); last = mode; }
 }
-HLE_FORCE("_ZN2nn2oe27GetDefaultDisplayResolutionEPiS1_", "default display resolution: 1920x1080 docked, 1280x720 handheld", void, h_oe_DefRes, int *w, int *h) {
-    int con = opmode() == 1; if (w) *w = con ? 1920 : 1280; if (h) *h = con ? 1080 : 720;
+HLE_FORCE("_ZN2nn2oe27GetDefaultDisplayResolutionEPiS1_", "default display resolution: 1920x1080 docked, 1280x720 handheld (1920x1080 on Switch 2)", void, h_oe_DefRes, int *w, int *h) {
+    int fhd = defres_fhd(opmode()); if (w) *w = fhd ? 1920 : 1280; if (h) *h = fhd ? 1080 : 720;
 }
-HLE_FORCE_BIG("_ZN2nn2oe38GetDefaultDisplayResolutionChangeEventEPNS_2os11SystemEventE", "default display resolution change event: signalled when the operation mode changes",   // on the big host stack, as it logs (Resident Evil 4 crashed going to Home: the log line ran a game thread off its stack)
+HLE_FORCE_BIG("_ZN2nn2oe38GetDefaultDisplayResolutionChangeEventEPNS_2os11SystemEventE", "default display resolution change event: signalled when an operation mode change changes the resolution (never on Switch 2)",   // on the big host stack, as it logs (Resident Evil 4 crashed going to Home: the log line ran a game thread off its stack)
           void, h_oe_DefResEv, void *ev) {
     hle_bind_system_event(ev, 0);
     int n = atomic_load(&g_defres_n);

@@ -3,6 +3,9 @@
 #ifndef HLE_OE_SOURCE
 #define HLE_OE_SOURCE "../hle_oe.c"
 #endif
+static int test_ounce;
+static int test_dm_sdk_ounce(void) { return test_ounce; }
+#define dm_sdk_ounce test_dm_sdk_ounce
 #include HLE_OE_SOURCE
 #include <signal.h>
 #include <sys/wait.h>
@@ -221,6 +224,8 @@ int main(void) {
     { uint8_t ev[0x80]; defres_sig = 0; h_oe_DefResEv(ev); h_oe_DefResEv(ev);
       nxhost_graphics_mode_set(0, 1); CHECK(defres_sig == 0, "default display resolution change event: not signalled without a mode change");
       nxhost_graphics_mode_set(0, 0); CHECK(defres_sig == 1, "default display resolution change event: signalled once on a mode change (asked for twice, kept once)");
+      test_ounce = 1; defres_sig = 0; nxhost_graphics_mode_set(0, 1); nxhost_graphics_mode_set(0, 0);
+      CHECK(defres_sig == 0, "default display resolution change event: not signalled on Switch 2, where both modes are 1080p"); test_ounce = 0;
       while (h_oe_TryPopMsg(&(uint32_t){0})) {}
       g_defres_n = 0; }
     // Graphics size (DM_GRAPHICS_SIZE, the in-game panel's nxhost_graphics_set): read once, 0x0 the game's own; a live change posts 300 so the game sizes its scenes again
@@ -311,5 +316,11 @@ int main(void) {
     { uint64_t v = h_oe_GetLang(); char c[9] = {0}; memcpy(c, &v, 8); CHECK(!strcmp(c, "en-US"), "no DM_LANG is en-US"); }
     reset(); h_oe_EnableCrashReport(); h_oe_DisableCrashReport();
     CHECK(empty() && h_oe_GetFocus() == 1, "crash-report service switches require no SDK proxy or notifications");
+    { int dw = 0, dh = 0;
+      test_ounce = 0; g_opmode = 1; h_oe_DefRes(&dw, &dh); CHECK(dw == 1920 && dh == 1080, "GetDefaultDisplayResolution Switch 1 docked: 1920x1080");
+      g_opmode = 0; h_oe_DefRes(&dw, &dh); CHECK(dw == 1280 && dh == 720, "GetDefaultDisplayResolution Switch 1 handheld: 1280x720");
+      test_ounce = 1; g_opmode = 1; h_oe_DefRes(&dw, &dh); CHECK(dw == 1920 && dh == 1080, "GetDefaultDisplayResolution Switch 2 docked: 1920x1080");
+      g_opmode = 0; h_oe_DefRes(&dw, &dh); CHECK(dw == 1920 && dh == 1080, "GetDefaultDisplayResolution Switch 2 handheld: 1920x1080");
+      test_ounce = 0; g_opmode = 1; }
     printf("== oe %d checks, %d failed ==\n", checks, fails); return fails != 0;
 }
