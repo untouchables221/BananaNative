@@ -1778,3 +1778,11 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 - **Cause:** The steady clock used boot-relative uptime with a source ID that remained fixed.
 - **Fix:** Anchor the steady clock on its first use in each process to UTC seconds since 2000, then advance it with elapsed time that includes device suspend. The new source ID makes preexisting snapshots fall back to their network timestamps. The fixed-time mode keeps its previous clock basis.
 - **Found on:** Upstream nxnative's [Tomodachi Life report](https://github.com/seedds/nxnative/commit/89db2fb59).
+
+### `oe::GetDefaultDisplayResolution` returns 720p in handheld mode on Switch 2
+
+- **Symptom:** Fast Fusion draws its 1080p DLSS output into `WindowCrop 0,0 1280x720` in handheld mode, leaving HUD elements and edges soft.
+- **Cause:** `oe::GetDefaultDisplayResolution` answered 1280×720 in handheld mode for every SDK, whereas Switch 2's screen is 1080p (matching `vi::QueryDisplayBufferMaxResolution`).
+- **Fix:** return 1920×1080 in handheld mode when `dm_sdk_ounce()` is true; Switch 1 keeps 1280×720 (`defres_fhd` in `dm/host/hle_oe.c`). The default display resolution change event is signalled only when a mode change changes that answer, so never on Switch 2.
+- **Check:** `t_oe`: both modes on Switch 1 and Switch 2, and no change event on a Switch 2 mode change.
+- **Found on:** [Fast Fusion](../../dm/games/040041E0212AE000/README.md#found-on-this-game) on the Android app on the Odin 3 (system driver and Turnip v32): `WindowCrop 0,0 1920x1080`, sharper HUD and edges, GPU 12.4 → 13.8 ms, fps unchanged; docked unchanged. Mario Tennis Fever stores it in a global it never reads (no effect).

@@ -549,6 +549,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - an LDN guest can advertise or scan for the sentinel `-1`, or public Scan can miss a room when its BSSID filter bit is set. → [Local wireless public Scan uses the automatic communication ID](../reference/services.md#local-wireless-public-scan-uses-the-automatic-communication-id)
 - an outdated Switch 2 upgrade add-on can bring up an error without its Horizon code, and application errors can omit the publisher's error category in the Android log. → [Upgrade and application error codes in the Android log](../reference/services.md#upgrade-and-application-error-codes-in-the-android-log)
 - Daily-event games can see a user clock change after a host restart or reboot. → [A host reboot changes the user clock context](../reference/services.md#a-host-reboot-changes-the-user-clock-context)
+- Fast Fusion draws its 1080p DLSS output into `WindowCrop 0,0 1280x720` in handheld mode, leaving HUD elements and edges soft. → [`oe::GetDefaultDisplayResolution` returns 720p in handheld mode on Switch 2](../reference/services.md#oegetdefaultdisplayresolution-returns-720p-in-handheld-mode-on-switch-2)
 
 ## Movies
 
