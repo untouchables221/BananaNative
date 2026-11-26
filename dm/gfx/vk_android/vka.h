@@ -50,9 +50,16 @@
     X(vkCmdSetRasterizerDiscardEnable) X(vkCmdSetPrimitiveRestartEnable) X(vkCmdSetBlendConstants) X(vkCmdSetLineWidth) \
     X(vkCmdPushDescriptorSetKHR) X(vkCmdSetVertexInputEXT) X(vkCmdPushConstants) X(vkCmdDrawMeshTasksEXT) X(vkCmdDrawMeshTasksIndirectEXT) \
     X(vkCmdDrawIndirectCount) X(vkCmdDrawIndexedIndirectCount) X(vkCmdBeginQuery) X(vkCmdEndQuery) \
-    X(vkCmdBindTransformFeedbackBuffersEXT) X(vkCmdBeginTransformFeedbackEXT) X(vkCmdEndTransformFeedbackEXT)   // transform feedback (vka_tf.c); NULL without the extension
+    X(vkCmdBindTransformFeedbackBuffersEXT) X(vkCmdBeginTransformFeedbackEXT) X(vkCmdEndTransformFeedbackEXT) \   // transform feedback (vka_tf.c); NULL without the extension
+    X(vkCmdPipelineBarrier2) X(vkGetDescriptorSetLayoutSizeEXT) X(vkGetDescriptorSetLayoutBindingOffsetEXT) X(vkGetDescriptorEXT) \
+    X(vkCmdBindDescriptorBuffersEXT) X(vkCmdSetDescriptorBufferOffsetsEXT) X(vkCmdBindDescriptorBufferEmbeddedSamplersEXT)
+#ifndef NX_LINUX
+#define VKA_ANDROID_DEVICE_FNS(X) X(vkGetAndroidHardwareBufferPropertiesANDROID)
+#else
+#define VKA_ANDROID_DEVICE_FNS(X)
+#endif
 #define VKA_DECL(f) PFN_##f f;
-typedef struct { PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr; VKA_GLOBAL_FNS(VKA_DECL) VKA_INSTANCE_FNS(VKA_DECL) VKA_DEVICE_FNS(VKA_DECL) } vka_fns;
+typedef struct { PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr; VKA_GLOBAL_FNS(VKA_DECL) VKA_INSTANCE_FNS(VKA_DECL) VKA_DEVICE_FNS(VKA_DECL) VKA_ANDROID_DEVICE_FNS(VKA_DECL) } vka_fns;
 extern vka_fns vk;   // a missing optional entry point is NULL
 
 // ---------- Switches read again while the game runs (vka_ctl.c) ----------
@@ -115,6 +122,7 @@ typedef struct {
     int minmax;      // samplerFilterMinmax (Vulkan 1.2): NVN's min / max sampler reduction (vka_tex.c sampler_of)
     int draw_count;                                 // drawIndirectCount (Vulkan 1.2): an indirect-count multi-draw's count read by the GPU (vka_draw.c vka_mdi_gpu)
     int push_desc, vin_dyn, null_desc, idx8, divisor, logic_op, dual_src, geom, tess, depth_clamp, pexec, fill_lines, depth_bias_clamp, multi_vp, a2c;
+    int desc_buf, mut_desc, ext_fd, ext_ahb, ext_dmabuf, qf_foreign, f16;
     int depth_bounds;   // depthBounds: NVN's depth bounds test (nvnCommandBufferSetDepthBounds, vka_draw.c); without it the bounds are ignored, as before
     int vstores, fstores;   // vertexPipelineStoresAndAtomics, fragmentStoresAndAtomics: texture-use feedback of the pool (vka_tex.c "Texture pool reads") writes from those stages
     // NVN2 task and mesh programs (VK_EXT_mesh_shader: mesh = meshShader, task = taskShader too; DM_VK_MESH=0 leaves it off): their shaders are refused without it (vka_shader.c refusal)
@@ -207,6 +215,7 @@ uint64_t vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const in
 uint64_t vka_hang_ns(void);                         // how long a fence may make no progress before it is a hang (DM_VK_HANG_S, default 6 s)
 int vka_hung(void);
 void vka_ind_check(void); int vka_ind_split(void);   // DM_VK_IND_PEEK=4 (vka_draw.c): a part's indirect arguments checked as the GPU will read them; passes in parts of their own
+int vka_part_split_sync(VkFence fence);             // submit the open command buffer synchronously against fence, wait, reset and re-begin it (vka_fsr4.c)
 int vka_cap_dry(void);   // a dry capture is under way (vka_capture.c DM_NVN_CAPTURE_DRY): nothing more of the game's goes to the GPU
 int vka_queue_idle(void);                          // vkQueueWaitIdle bounded by the hang time (0 = not idle: hung or timed out)                                 // 1 = a GPU hang was declared (vka_dev.c): nothing more is submitted, waits return at once
 void vka_fence_post(uint64_t fence, void *ops, int n, void (*run)(void *ops, int n));   // effects run by the completion thread when fence completes
@@ -447,6 +456,7 @@ void vka_img_barrier(VkCommandBuffer cb, VkImage img, VkImageAspectFlags aspect,
 // sfmt: the input texture's view format (an sRGB texture's decodes; its image may be shared with the UNORM twin); enc: the output texture is sRGB (stored as its UNORM
 // twin), so the result is written sRGB-encoded
 int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst, int enc, vka_img *depth, vka_img *motion, const p_dlss_t2t *o);   // vka_fsr3.c: FSR 3.1 for DM_VK_DLSS=4; 0 = not done (the caller falls back to FSR 1)
+int vka_dlss_fsr4(VkCommandBuffer *cbp, vka_img *src, VkFormat sfmt, vka_img *dst, int enc, vka_img *depth, vka_img *motion, const p_dlss_t2t *o, float pre_exposure);   // vka_fsr4.c: FSR 4.1.1 + QNN HTP for DM_VK_DLSS=5; 0 = fall back to FSR 3.1
 int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint32_t sl, VkFormat sfmt, int sx, int sy, int iw, int ih, vka_img *d, uint32_t dl, int enc, int dx, int dy, int ow, int oh);
 // vka_fgtime.c: GPU time of frame generation and the presents (DM_VK_FG_GPUTIME); off by default
 void vka_fgt_fg_begin(VkCommandBuffer cb, unsigned k); void vka_fgt_fg_mark(VkCommandBuffer cb, unsigned k, int which); void vka_fgt_fg_end(VkCommandBuffer cb, unsigned k, int ng); void vka_fgt_fg_done(unsigned k);
