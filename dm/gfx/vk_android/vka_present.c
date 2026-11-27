@@ -89,6 +89,7 @@ static int g_sview_fsr;   // this swapchain made its views for FSR or a one-pass
 static int g_fps_set; static unsigned g_refresh_n;
 static int g_fg_on;   // frame generation on (present thread): its generated frames follow the panel's refresh (vka_framegen.c), so the refresh is read on while it runs
 static int g_fps_always; static _Atomic int g_revote;   // the window's rate was set with CHANGE_FRAME_RATE_ALWAYS (frame generation); a new request is wanted (frame_rate)
+static _Atomic int64_t g_fg_out_ns;   // presented frame period while frame generation is on (0 = off); read by vka_perf.c for the ADPF target
 static _Atomic int g_place_x = 5000, g_place_y = 5000;   // nxhost_picture_place, in 1/10000 of the free space
 void nxhost_picture_place(float x, float y) {
     x = x < 0 ? 0 : x > 1 ? 1 : x; y = y < 0 ? 0 : y > 1 ? 1 : y;
@@ -766,6 +767,7 @@ static void window_take(void) {   // g_pmu held
         // Keep the old surface and its resources alive. Never present to a detached window.
         if (w) ANativeWindow_release(w);
         g_detached = 1;
+        atomic_store_explicit(&g_fg_out_ns, 0, memory_order_relaxed);
         pthread_mutex_lock(&g_pmu);
         g_win_ack = gen; pthread_cond_broadcast(&g_pcv);
         return;
@@ -773,6 +775,7 @@ static void window_take(void) {   // g_pmu held
     g_detached = 0;
     if (g_win) ANativeWindow_release(g_win);
     g_win = w; g_fps_set = 0; g_dev_want_w = g_dev_want_h = 0; g_win_ew = g_win_eh = 0; disp_publish(0, 0); atomic_store(&g_dev_on, 0);
+    if (!w) atomic_store_explicit(&g_fg_out_ns, 0, memory_order_relaxed);
     if (w && V.has_android_surface) {
         VkAndroidSurfaceCreateInfoKHR si = {VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, .window = w};
 #ifdef NX_LINUX
@@ -872,6 +875,7 @@ static void frame_rate(double period) {
     g_fps_set = fps; g_fps_always = always; g_refresh_n = 1;   // the panel may switch within a few frames
 }
 void vka_present_rates(int *fps, double *hz) { if (fps) *fps = g_fps_set; if (hz) *hz = g_refresh_ns ? 1e9 / (double)g_refresh_ns : 0; }   // the pace line (vka_perf.c)
+int64_t vka_present_fg_period_ns(void) { return atomic_load_explicit(&g_fg_out_ns, memory_order_relaxed); }   // ADPF target while frame generation is on (vka_perf.c)
 // The launcher's refresh check (vk_android.h): the window's frame rate while frame generation runs and DM_VK_FG_KEEP_RATE is on (0 otherwise), and the swapchain's refresh
 static _Atomic int g_pub_want; static _Atomic uint32_t g_pub_hz100;   // published by the present thread at each present (refresh_poll)
 int nxhost_display_rate(float *out, int n) {
@@ -1194,6 +1198,7 @@ static void *present_main(void *arg) {
         int ng = g_surf && !it.own ? vka_fg_frame(it.t.serial, it.has_crop ? it.crop : NULL, it.period, it.fence && present_order(it.fence) ? 0 : it.fence, (int)it.t.d.format, gen, &hold, &out_period, game_t, acquire_wait, game_wait) : 0;
         double game_period = it.period;
         g_fg_on = out_period > 0;
+        atomic_store_explicit(&g_fg_out_ns, out_period > 0.004 && out_period < 0.2 ? (int64_t)(out_period * 1e9 + 0.5) : 0, memory_order_relaxed);
         if (out_period > 0) it.period = out_period;
         uint64_t gen_fence = ng && VKA_ENV("DM_LSFG_GEN_PREWAIT", 1) ? it.fence : 0;
         for (int g = 0; g < ng; g++) {
