@@ -1237,6 +1237,11 @@ public final class MainActivity extends Activity {
             else pickSound();
         });
         p.add(snd.value(Tx.s(UiSound.custom(this).isFile() ? R.string.settings_your_sound : R.string.settings_sound_built_in)));
+        p.add(new Ui.Setting(this, "🖥️", Tx.s(R.string.settings_second_screen), null)
+                .toggle(this, Prefs.secondScreen(this), (b, on) -> {
+                    if (!Prefs.secondScreen(this, on)) Native.note("prefs: failed to save second_screen");
+                })
+                .value(Tx.s(R.string.settings_second_screen_note)));
         if (!BuildConfig.NX_DEVELOPMENT && ExperimentalGames.available()) p.add(new Ui.Setting(this, "🧪", Tx.s(R.string.experimental_show), null)
                 .toggle(this, Prefs.of(this).getBoolean("show_experimental", true),
                         (b, on) -> Prefs.of(this).edit().putBoolean("show_experimental", on).apply()));

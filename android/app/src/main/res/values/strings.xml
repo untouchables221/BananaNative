@@ -1776,4 +1776,15 @@
     <string name="home_pipeline_empty">No recorded draws yet. Play this game with pipeline learning enabled, then try again.</string>
     <string name="home_pipeline_error">Could not export pipelines.</string>
     <string name="home_pipeline_saved">Pipeline list saved.</string>
+    <string name="settings_second_screen">Second screen</string>
+    <string name="settings_second_screen_note">Show live frame rate and quick controls on a secondary display while a game runs. Off does nothing.</string>
+    <string name="second_screen_paused">Paused</string>
+    <string name="second_screen_waiting">Waiting for frames…</string>
+    <string name="second_screen_frame_time">Frame time</string>
+    <string name="second_screen_low_fps">1% low</string>
+    <string name="second_screen_gpu">GPU</string>
+    <string name="second_screen_framegen">Frame gen</string>
+    <string name="second_screen_pause">Pause</string>
+    <string name="second_screen_resume">Resume</string>
+    <string name="second_screen_menu">Menu</string>
 </resources>

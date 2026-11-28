@@ -1683,4 +1683,15 @@
     <string name="home_pipeline_empty">Aucune donnée. Jouez avec l’apprentissage des pipelines activé, puis réessayez.</string>
     <string name="home_pipeline_error">Échec de l’exportation des pipelines.</string>
     <string name="home_pipeline_saved">Liste enregistrée.</string>
+    <string name="settings_second_screen">Second écran</string>
+    <string name="settings_second_screen_note">Affiche la fréquence d\'images en direct et des contrôles rapides sur un écran secondaire pendant une partie. Désactivé, rien ne s\'exécute.</string>
+    <string name="second_screen_paused">En pause</string>
+    <string name="second_screen_waiting">En attente d\'images…</string>
+    <string name="second_screen_frame_time">Temps d\'image</string>
+    <string name="second_screen_low_fps">1% bas</string>
+    <string name="second_screen_gpu">GPU</string>
+    <string name="second_screen_framegen">Gén. d\'images</string>
+    <string name="second_screen_pause">Pause</string>
+    <string name="second_screen_resume">Reprendre</string>
+    <string name="second_screen_menu">Menu</string>
 </resources>

@@ -1694,4 +1694,15 @@
     <string name="home_pipeline_empty">Brak danych. Zagraj z włączonym uczeniem potoków i spróbuj ponownie.</string>
     <string name="home_pipeline_error">Nie udało się wyeksportować potoków.</string>
     <string name="home_pipeline_saved">Zapisano listę.</string>
+    <string name="settings_second_screen">Drugi ekran</string>
+    <string name="settings_second_screen_note">Pokazuj na żywo liczbę klatek i szybkie sterowanie na drugim ekranie podczas gry. Wyłączone nic nie uruchamia.</string>
+    <string name="second_screen_paused">Wstrzymano</string>
+    <string name="second_screen_waiting">Oczekiwanie na klatki…</string>
+    <string name="second_screen_frame_time">Czas klatki</string>
+    <string name="second_screen_low_fps">1% low</string>
+    <string name="second_screen_gpu">GPU</string>
+    <string name="second_screen_framegen">Gen. klatek</string>
+    <string name="second_screen_pause">Pauza</string>
+    <string name="second_screen_resume">Wznów</string>
+    <string name="second_screen_menu">Menu</string>
 </resources>
