@@ -34,12 +34,29 @@ final class Community {
     static final String[] RAM_SAVER_VALUES = {"off", "on", "strong"};
     static final String[] ON_OFF = {"on", "off"};
 
-    /** The settings a snapshot may hold, in the order the page lists them; "option.&lt;ENV&gt;" after them */
+    /** The game page's settings beyond the recommend rows, each by the name of its EmuReady field */
+    static final String WINDOW = "window", RENDER_PCT = "render_pct", GFX_QUALITY = "gfx_quality", SCENE = "scene_res", SCREEN_SCALE = "screen_scale", ASPECT = "aspect_ratio",
+            DECOUPLE = "decouple", KEEP_GPU_UP = "keep_gpu_up", GPU_TIMING = "gpu_timing", INSTANCED = "instanced_draws", CLASSIC_RP = "classic_render_passes", FP16 = "fast_fp16",
+            PSO_ASYNC = "background_pipelines", LAYER_BUILD = "shaders_while_playing", FAST_CORES = "use_fast_cores";
+    /** Settings a report shows but Apply never takes: frame generation is set for every game at once (Settings), cheats and mods are the player's own files */
+    static final String FRAME_GEN = "frame_generation", CHEATS = "cheats", MODS = "mods";
+    static final List<String> INFO = Collections.unmodifiableList(Arrays.asList(FRAME_GEN, CHEATS, MODS));
+    static final String[] GPU_TIMINGS = {"segment", "submission"}, GFX_QUALITIES = {"quality", "performance"};
+    static final String SCENE_DEFAULT = "default", ASPECT_SHIPPED = "16:9";
+    /** The page's own per-game switches: on or off on every game */
+    static final List<String> SWITCHES = Collections.unmodifiableList(Arrays.asList(KEEP_GPU_UP, INSTANCED, CLASSIC_RP, FP16, PSO_ASYNC, FAST_CORES));
+
+    /** The settings a snapshot may hold, in the order the page lists them (Picture, Speed, Game options, Advanced; then what is only shown); "option.&lt;ENV&gt;" after them */
     static final List<String> SETTINGS;
     static {
         List<String> l = new ArrayList<>(Recommend.SETTINGS);
         l.remove(Recommend.DRIVER);   // the driver is its own part of the snapshot
-        l.add(RAM_SAVER);
+        l.addAll(l.indexOf(Recommend.RES_PRESET) + 1, Arrays.asList(WINDOW, RENDER_PCT, GFX_QUALITY, SCENE));
+        l.addAll(l.indexOf(Recommend.UPSCALER) + 1, Arrays.asList(SCREEN_SCALE, ASPECT));
+        l.add(l.indexOf(Recommend.FPS_CAP) + 1, DECOUPLE);
+        l.add(l.indexOf(Recommend.DRS) + 1, KEEP_GPU_UP);
+        l.addAll(Arrays.asList(RAM_SAVER, GPU_TIMING, INSTANCED, CLASSIC_RP, FP16, PSO_ASYNC, LAYER_BUILD, FAST_CORES));
+        l.addAll(INFO);
         SETTINGS = Collections.unmodifiableList(l);
     }
 
@@ -145,6 +162,9 @@ final class Community {
     static final class Offer {
         final Set<String> presets, options;
         final boolean dlss, limited, hold60, drs, vegetation, skipLayers;
+        /** The rest of the page, set after: each list the values its row offers, null when this game has no such row */
+        List<String> windows, renderPcts, scenes, screens, aspects;
+        boolean decouple, layer;
         Offer(Set<String> presets, boolean dlss, boolean limited, boolean hold60, boolean drs, boolean vegetation, boolean skipLayers, Set<String> options) {
             this.presets = presets; this.dlss = dlss; this.limited = limited; this.hold60 = hold60; this.drs = drs; this.vegetation = vegetation; this.skipLayers = skipLayers;
             this.options = options;
@@ -162,7 +182,17 @@ final class Community {
             case Recommend.VEGETATION: return o.vegetation ? Arrays.asList(ON_OFF) : null;
             case Recommend.SKIP_LAYERS: return o.skipLayers ? Arrays.asList(ON_OFF) : null;
             case RAM_SAVER: return Arrays.asList(RAM_SAVER_VALUES);
+            case WINDOW: return o.windows;
+            case RENDER_PCT: return o.renderPcts;
+            case GFX_QUALITY: return o.renderPcts == null ? null : Arrays.asList(GFX_QUALITIES);   // a render_cfg game's three rows come together
+            case SCENE: return o.scenes;
+            case SCREEN_SCALE: return o.screens;
+            case ASPECT: return o.aspects;
+            case DECOUPLE: return o.decouple ? Arrays.asList(ON_OFF) : null;
+            case LAYER_BUILD: return o.layer ? Arrays.asList(ON_OFF) : null;
+            case GPU_TIMING: return Arrays.asList(GPU_TIMINGS);
             default:
+                if (SWITCHES.contains(setting)) return Arrays.asList(ON_OFF);
                 return setting.startsWith(Recommend.OPTION) && o.options.contains(setting.substring(Recommend.OPTION.length())) ? Arrays.asList(ON_OFF) : null;
         }
     }
@@ -174,11 +204,18 @@ final class Community {
         for (String k : theirs.keySet()) if (!order.contains(k)) order.add(k);
         for (String k : order) {
             String v = theirs.get(k);
-            if (v == null) continue;
+            if (v == null || INFO.contains(k)) continue;   // shown on the report (info), never applied
             List<String> ok = values(k, o);
             if (ok != null && ok.contains(v)) out.put(k, v);
             else if (dropped != null) dropped.add(k + "=" + v);
         }
+        return out;
+    }
+
+    /** What a report shows that Apply does not take (INFO): frame generation, cheats, mods, in that order */
+    static Map<String, String> info(Map<String, String> theirs) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String k : INFO) if (theirs.get(k) != null) out.put(k, theirs.get(k));
         return out;
     }
 
@@ -255,6 +292,10 @@ final class Community {
             want.put("gpu_device", s.driver.gpuDevice);
         }
         for (Map.Entry<String, String> e : s.settings.entrySet()) want.put(e.getKey().replace('.', '_'), e.getValue());
+        StringBuilder opts = new StringBuilder();   // the game's own options, one a line, for the site's readers (the snapshot carries them for Apply)
+        for (Map.Entry<String, String> e : s.settings.entrySet())
+            if (e.getKey().startsWith(Recommend.OPTION)) opts.append(opts.length() == 0 ? "" : "\n").append(e.getKey().substring(Recommend.OPTION.length())).append(": ").append(e.getValue());
+        if (opts.length() > 0) want.put("game_options", opts.toString());
         if (extra != null) want.putAll(extra);
         String snap = encode(s);
         List<Map<String, Object>> out = new ArrayList<>();

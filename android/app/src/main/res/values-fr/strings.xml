@@ -1605,6 +1605,7 @@
     <string name="community_driver">Pilote GPU : %1$s</string>
     <string name="community_driver_missing">Son pilote, %1$s, n\'est pas installé : votre pilote reste. Installez-le (Paramètres › Pilote GPU), puis réappliquez.</string>
     <string name="community_dropped">Non utilisés ici (cette version du jeu ou de l\'app ne les propose pas) : %1$s</string>
+    <string name="community_info_only">Aussi dans leur configuration, non appliqué ici : %1$s. La génération d\'images se règle pour tous les jeux dans les Réglages ; les triches et les mods sont vos propres fichiers.</string>
     <string name="community_same_as_yours">Vos réglages pour ce jeu sont déjà identiques.</string>
     <string name="community_apply">Appliquer ces réglages</string>
     <string name="community_apply_note">Ils deviennent les réglages propres à ce jeu, comme si vous les aviez choisis. Annuler remet les vôtres.</string>

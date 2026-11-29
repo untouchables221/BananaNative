@@ -1605,6 +1605,7 @@
     <string name="community_driver">Controlador GPU: %1$s</string>
     <string name="community_driver_missing">Su controlador, %1$s, no está instalado: se mantiene el tuyo. Instálalo (Ajustes › Controlador GPU) y vuelve a aplicar.</string>
     <string name="community_dropped">No se usan aquí (esta versión del juego o la app no los ofrece): %1$s</string>
+    <string name="community_info_only">También en su configuración, no se aplica aquí: %1$s. La generación de fotogramas se ajusta para todos los juegos en Ajustes; los trucos y mods son tus propios archivos.</string>
     <string name="community_same_as_yours">Tus ajustes para este juego ya son iguales.</string>
     <string name="community_apply">Aplicar estos ajustes</string>
     <string name="community_apply_note">Pasan a ser los ajustes propios de este juego, como si los pusieras tú. Deshacer devuelve los tuyos.</string>

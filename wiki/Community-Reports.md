@@ -19,7 +19,9 @@ Until EmuReady has an entry for Banana Native, the tab shows reports filed under
 
 ## Applying someone's settings
 
-**Details** lists what applying the report would change on your game (your value, then theirs). It also lists what your game or app version cannot take. **Apply these settings** makes them this game's own settings, as if you had changed them yourself on the [Performance](Settings-Performance) and [Game](Settings-Game) tabs.
+**Details** lists what applying the report would change on your game (your value, then theirs). It also lists what your game or app version cannot take. **Apply these settings** makes them this game's own settings, as if you had changed them yourself on the [Performance](Settings-Performance) and [Game](Settings-Game) tabs. That covers the game page's rows: resolution and window, 3D scene, upscaler and screen scaling, aspect ratio, frame rate cap and the other speed rows, the game's own options, and the Advanced switches such as RAM saver and GPU timing.
+
+A report also says whether the player used frame generation, cheats or mods. Apply leaves those as they are: frame generation is set for every game at once under Settings, and cheats and mods are your own files.
 
 - **Undo community settings** (on the Community tab) puts back the values you had before.
 - If the report used a custom GPU driver you do not have, your driver stays and the tab names the driver to install. Install it from Settings > GPU driver (see [GPU drivers](GPU-Drivers)), then apply again. Another version of the same driver is not used in its place.

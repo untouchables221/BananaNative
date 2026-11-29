@@ -1594,6 +1594,7 @@
     <string name="community_driver">GPU-Treiber: %1$s</string>
     <string name="community_driver_missing">Der dortige Treiber, %1$s, ist nicht installiert: Dein Treiber bleibt. Installiere diesen (Einstellungen › GPU-Treiber) und übernimm dann erneut.</string>
     <string name="community_dropped">Hier nicht verwendet (diese Spiel- oder App-Version bietet sie nicht): %1$s</string>
+    <string name="community_info_only">Auch in ihrem Setup, hier nicht übernommen: %1$s. Frame-Generierung gilt für alle Spiele und wird in den Einstellungen gesetzt; Cheats und Mods sind deine eigenen Dateien.</string>
     <string name="community_same_as_yours">Deine Einstellungen für dieses Spiel sind bereits gleich.</string>
     <string name="community_apply">Einstellungen übernehmen</string>
     <string name="community_apply_note">Sie werden zu den eigenen Einstellungen dieses Spiels, als hättest du sie selbst gesetzt. Rückgängig stellt deine wieder her.</string>

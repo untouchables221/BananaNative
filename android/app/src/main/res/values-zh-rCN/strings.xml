@@ -1583,6 +1583,7 @@
     <string name="community_driver">GPU 驱动：%1$s</string>
     <string name="community_driver_missing">未安装对方的驱动 %1$s：将保留你的当前驱动。请先安装该驱动（设置 › GPU 驱动），然后再重新应用。</string>
     <string name="community_dropped">此处未使用（当前游戏或应用版本不提供）：%1$s</string>
+    <string name="community_info_only">对方设置中还有，此处不应用：%1$s。帧生成在设置中对所有游戏统一设定；作弊和模组是你自己的文件。</string>
     <string name="community_same_as_yours">你对此游戏的设置已经完全相同。</string>
     <string name="community_apply">应用这些设置</string>
     <string name="community_apply_note">它们将成为此游戏自己的设置，就像你自己设置的一样。撤销可恢复你原来的设置。</string>

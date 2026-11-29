@@ -70,6 +70,7 @@ public final class EmuReadyJvmTest {
         signIn();
         snapshot();
         offer();
+        pageSettings();
         ranking();
         fields();
         System.out.println("ok " + n);
@@ -393,6 +394,50 @@ public final class EmuReadyJvmTest {
         inst.remove("turnip-26");
         eq(null, Community.installedDriver(snap(m()).driver, inst), "another version is not taken for it");
         eq(null, Community.installedDriver(new Community.Driver("system", null, null, null, null, null), inst), "the system driver is no folder");
+    }
+
+    static void pageSettings() {
+        List<String> st = Community.SETTINGS;
+        yes(st.indexOf("res_preset") < st.indexOf("window") && st.indexOf("window") < st.indexOf("scene_res") && st.indexOf("scene_res") < st.indexOf("upscaler"),
+                "Resolution, then Window and 3D scene, then the upscaler: Apply sets the preset before its rows");
+        yes(st.indexOf("fps_cap") < st.indexOf("decouple") && st.indexOf("use_fast_cores") < st.indexOf("frame_generation"), "the page's order, what is only shown last");
+
+        Community.Offer o = new Community.Offer(Collections.emptySet(), true, false, false, false, false, false, Collections.emptySet());
+        o.windows = Arrays.asList("original", "1920x1080", "1280x720");
+        o.renderPcts = Arrays.asList("100", "50");
+        o.scenes = Arrays.asList("default", "low");
+        o.screens = Arrays.asList("bilinear", "sgsr1", "device");
+        o.aspects = Arrays.asList("16:9", "21:9");
+        o.decouple = true;
+        List<String> dropped = new ArrayList<>();
+        Map<String, String> use = Community.usable(m("window", "1280x720", "render_pct", "50", "gfx_quality", "quality", "scene_res", "low", "screen_scale", "device",
+                "aspect_ratio", "21:9", "decouple", "off", "keep_gpu_up", "on", "gpu_timing", "segment", "instanced_draws", "on", "classic_render_passes", "off",
+                "fast_fp16", "on", "background_pipelines", "off", "shaders_while_playing", "off", "use_fast_cores", "on",
+                "frame_generation", "3x", "cheats", "on", "mods", "on"), o, dropped);
+        eq(m("window", "1280x720", "render_pct", "50", "gfx_quality", "quality", "scene_res", "low", "screen_scale", "device", "aspect_ratio", "21:9",
+                "decouple", "off", "keep_gpu_up", "on", "gpu_timing", "segment", "instanced_draws", "on", "classic_render_passes", "off", "fast_fp16", "on",
+                "background_pipelines", "off", "use_fast_cores", "on"), use, "every page row this game has, in the page's order");
+        eq(Collections.singletonList("shaders_while_playing=off"), dropped, "a row this game does not have (no shader layer)");
+        eq(m("frame_generation", "3x", "cheats", "on", "mods", "on"), Community.info(m("mods", "on", "frame_generation", "3x", "cheats", "on", "upscaler", "fsr1")),
+                "shown, never applied: frame generation (every game), cheats and mods (the player's files)");
+
+        Community.Offer none = new Community.Offer(Collections.emptySet(), false, false, false, false, false, false, Collections.emptySet());
+        dropped.clear();
+        Map<String, String> u2 = Community.usable(m("window", "1280x720", "render_pct", "50", "gfx_quality", "quality", "scene_res", "low", "screen_scale", "device",
+                "aspect_ratio", "21:9", "decouple", "off", "gpu_timing", "fastest", "keep_gpu_up", "maybe"), none, dropped);
+        eq(m(), u2, "a game without those rows takes none of them");
+        eq(Arrays.asList("window=1280x720", "render_pct=50", "gfx_quality=quality", "scene_res=low", "screen_scale=device", "aspect_ratio=21:9", "decouple=off",
+                "keep_gpu_up=maybe", "gpu_timing=fastest"), dropped, "and says so; a value no row has is dropped too");
+
+        Community.Snapshot s = snap(m("option.DM_A", "on", "option.DM_B", "off", "fast_fp16", "on"));
+        List<EmuReady.FieldDef> defs = Arrays.asList(new EmuReady.FieldDef("g", "game_options", "Game options", "TEXTAREA", Collections.emptyList()),
+                new EmuReady.FieldDef("f", "fast_fp16", "Fast FP16", "BOOLEAN", Collections.emptyList()),
+                new EmuReady.FieldDef("w", "frame_generation", "Frame generation", "SELECT", Arrays.asList("off", "2x", "3x")));
+        Map<String, Object> by = new LinkedHashMap<>();
+        for (Map<String, Object> f : Community.fieldValues(defs, s, null, new boolean[1])) by.put((String) f.get("customFieldDefinitionId"), f.get("value"));
+        eq("DM_A: on\nDM_B: off", by.get("g"), "game_options lists the game's own options, one a line");
+        eq(Boolean.TRUE, by.get("f"), "a page switch fills its BOOLEAN field");
+        yes(!by.containsKey("w"), "nothing for a setting the snapshot does not hold");
     }
 
     static EmuReady.Listing rep(String id, String soc, long rank, long up, long down, String day, Community.Snapshot s) {

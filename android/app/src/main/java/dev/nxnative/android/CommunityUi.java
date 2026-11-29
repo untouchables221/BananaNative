@@ -234,8 +234,28 @@ final class CommunityUi {
             for (ResPresets.Preset r : ResPresets.presets(p)) presets.add(r.id);
             for (Profile.Option o : p.options) options.add(o.env);
         }
-        return new Community.Offer(presets, Prefs.dlssGame(titleId), Prefs.limited(titleId), Prefs.steps(titleId), Prefs.drsGame(titleId),
+        Community.Offer o = new Community.Offer(presets, Prefs.dlssGame(titleId), Prefs.limited(titleId), Prefs.steps(titleId), Prefs.drsGame(titleId),
                 p != null && p.vegetationDetail, Prefs.skipLayersGame(titleId), options);
+        if (p != null && p.renderCfg()) {   // Resolution, Upscaling quality and Graphics quality (GameSettings.renderRows)
+            o.windows = Arrays.asList(p.renderOutputs());
+            o.renderPcts = new ArrayList<>();
+            for (int k : Profile.RENDER_PCTS) o.renderPcts.add(String.valueOf(k));
+        } else if (p != null && p.hasResolution()) o.windows = p.modes() != null ? Arrays.asList(p.modes()) : Arrays.asList(Prefs.WINDOWS);   // Resolution, or Window under Advanced
+        List<SceneRes.Preset> scenes = SceneRes.presets(p);
+        if (!scenes.isEmpty()) { o.scenes = new ArrayList<>(); o.scenes.add(Community.SCENE_DEFAULT); for (SceneRes.Preset s : scenes) o.scenes.add(s.name); }
+        if (Prefs.dlssGame(titleId)) o.screens = Arrays.asList(DlssTune.SCREEN_KEYS);
+        List<String> as = GameSettings.aspects(p);
+        if (!as.isEmpty()) { o.aspects = new ArrayList<>(); o.aspects.add(Community.ASPECT_SHIPPED); o.aspects.addAll(as); }
+        o.decouple = Prefs.fullSpeed(titleId);
+        o.layer = ShaderLibs.layerCovers(titleId, null);
+        return o;
+    }
+
+    private static String onOff(boolean on) { return on ? "on" : "off"; }
+
+    /** Whether the game takes its window and 3D scene from their own rows: no Resolution presets, or the Advanced choice (else a preset sets both) */
+    private static boolean ownRows(Context c, String titleId) {
+        return ResPresets.presets(Profile.of(titleId)).isEmpty() || ResPresets.ADVANCED.equals(Prefs.resolutionChoice(c, titleId));
     }
 
     /** The settings this game starts with, in the snapshot's words (Prefs.recStates, and RAM saver) */
@@ -243,6 +263,36 @@ final class CommunityUi {
         Map<String, String> out = new LinkedHashMap<>();
         for (Recommend.State s : Prefs.recStates(c, titleId)) if (!s.setting.equals(Recommend.DRIVER)) out.put(s.setting, s.value);
         out.put(Community.RAM_SAVER, Prefs.ramSaverStrong(c, titleId) ? "strong" : Prefs.ramSaver(c, titleId) ? "on" : "off");
+        Profile p = Profile.of(titleId);
+        boolean own = ownRows(c, titleId);
+        if (p != null && p.renderCfg()) {
+            Profile.Render r = Prefs.render(c, p, titleId);
+            out.put(Community.WINDOW, r.out);
+            out.put(Community.RENDER_PCT, String.valueOf(r.pct));
+            out.put(Community.GFX_QUALITY, r.quality ? "quality" : "performance");
+        } else if (p != null && p.hasResolution() && own) {
+            String w = Prefs.gameWindow(c, titleId);
+            String[] m = p.modes();   // the Docked / Handheld form: the choice's stored size
+            if (m != null) { int k = p.modeOf(w); w = k < 0 ? null : m[k]; }
+            if (w != null) out.put(Community.WINDOW, w);
+        }
+        if (!SceneRes.presets(p).isEmpty() && own) { String s = Prefs.sceneRes(c, titleId); out.put(Community.SCENE, s.isEmpty() ? Community.SCENE_DEFAULT : s); }
+        if (Prefs.dlssGame(titleId)) out.put(Community.SCREEN_SCALE, DlssTune.SCREEN_KEYS[GameUpscaler.screen(c, titleId)]);
+        List<String> as = GameSettings.aspects(p);
+        if (!as.isEmpty()) { String a = Prefs.aspect(c, titleId); out.put(Community.ASPECT, a != null && as.contains(a) ? a : Community.ASPECT_SHIPPED); }
+        if (Prefs.fullSpeed(titleId)) out.put(Community.DECOUPLE, onOff(Prefs.decouple(c, titleId)));
+        out.put(Community.KEEP_GPU_UP, onOff(Prefs.keepGpuUp(c, titleId)));
+        String ts = Prefs.gpuTs(c, titleId);
+        out.put(Community.GPU_TIMING, ts != null ? ts : p == null ? "submission" : p.gpuTs);
+        out.put(Community.INSTANCED, onOff(Prefs.instancedDraws(c, titleId)));
+        out.put(Community.CLASSIC_RP, onOff(Prefs.classicPasses(c, titleId)));
+        out.put(Community.FP16, onOff(Prefs.fp16(c, titleId)));
+        out.put(Community.PSO_ASYNC, onOff(Prefs.psoAsync(c, titleId)));
+        if (ShaderLibs.layerCovers(titleId, null)) out.put(Community.LAYER_BUILD, onOff(Prefs.layerBuild(c, titleId)));
+        out.put(Community.FAST_CORES, onOff(Prefs.pinThreads(c, titleId)));
+        out.put(Community.FRAME_GEN, !Lsfg.on(c) ? "off" : Lsfg.target(c) > 0 ? "target_" + Lsfg.target(c) : Lsfg.multiplier(c) + "x");
+        if (Prefs.cheatsGame(titleId)) out.put(Community.CHEATS, onOff(Prefs.cheats(c, titleId)));
+        if (p != null && p.mods) out.put(Community.MODS, onOff(!ModsUi.overlay(c, titleId).isEmpty()));
         return out;
     }
 
@@ -274,12 +324,47 @@ final class CommunityUi {
             Profile p = Profile.of(titleId);
             if (p != null) for (Profile.Option o : p.options) if (setting.equals(Recommend.OPTION + o.env)) return o.label;
         }
-        return Recommend.label(setting);
+        switch (setting) {   // the game page's own words for its rows
+            case Community.WINDOW: return ResPresets.presets(Profile.of(titleId)).isEmpty() ? Tx.s(R.string.common_resolution) : Tx.s(R.string.game_window);
+            case Community.RENDER_PCT: return Tx.s(R.string.render_upscale_title);
+            case Community.GFX_QUALITY: return Tx.s(R.string.render_gfx_title);
+            case Community.SCENE: return Tx.s(R.string.game_3d_scene);
+            case Community.SCREEN_SCALE: return Tx.s(R.string.common_screen_scaling);
+            case Community.ASPECT: return Tx.s(R.string.game_aspect_ratio);
+            case Community.DECOUPLE: return Tx.s(R.string.game_full_game_speed);
+            case Community.KEEP_GPU_UP: return Tx.s(R.string.game_keep_gpu_clock_up);
+            case Community.GPU_TIMING: return Tx.s(R.string.game_gpu_timing);
+            case Community.INSTANCED: return Tx.s(R.string.game_instanced_draws);
+            case Community.CLASSIC_RP: return Tx.s(R.string.game_classic_render_passes);
+            case Community.FP16: return Tx.s(R.string.game_fast_fp16_shader_math);
+            case Community.PSO_ASYNC: return Tx.s(R.string.game_background_pipelines);
+            case Community.LAYER_BUILD: return Tx.s(R.string.game_shaders_while_playing);
+            case Community.FAST_CORES: return Tx.s(R.string.common_use_fast_cores);
+            case Community.FRAME_GEN: return Tx.s(R.string.settings_frame_generation);
+            case Community.CHEATS: return Tx.s(R.string.cheats_title);
+            case Community.MODS: return Tx.s(R.string.game_mods);
+            default: return Recommend.label(setting);
+        }
     }
     static String valueName(Context c, String titleId, String setting, String v) {
         if (v == null || v.equals("-")) return "-";
         if (setting.equals(Community.RAM_SAVER)) return v.equals("strong") ? Tx.s(R.string.community_ram_saver_strong) : v.equals("on") ? "On" : "Off";
-        return Prefs.recName(c, titleId, setting, v);
+        if (Recommend.SETTINGS.contains(setting) || setting.startsWith(Recommend.OPTION)) return Prefs.recName(c, titleId, setting, v);
+        switch (setting) {
+            case Community.WINDOW: return v.equals("original") ? "Original" : v;
+            case Community.RENDER_PCT: return v + " %";
+            case Community.GFX_QUALITY: return v.equals("quality") ? "Quality" : "Performance";
+            case Community.SCENE: {
+                if (v.equals(Community.SCENE_DEFAULT)) return "Default";
+                for (SceneRes.Preset p : SceneRes.presets(Profile.of(titleId))) if (p.name.equals(v)) return p.label;
+                return v;
+            }
+            case Community.SCREEN_SCALE: { int i = Recommend.index(DlssTune.SCREEN_KEYS, v); return i < 0 ? v : Tx.arr(R.array.arr_screen_scale)[i]; }
+            case Community.ASPECT: return v.equals(ScreenShape.CHOICE) ? "Screen shape" : v;
+            case Community.GPU_TIMING: return v.equals("segment") ? Tx.s(R.string.game_per_segment) : Tx.s(R.string.game_per_submission);
+            case Community.FRAME_GEN: return v.equals("off") ? "Off" : v.startsWith("target_") ? v.substring(7) + " fps" : v;
+            default: return v.equals("on") ? "On" : v.equals("off") ? "Off" : v;
+        }
     }
 
     // ---- Apply and Undo ----
@@ -289,7 +374,24 @@ final class CommunityUi {
     /** The per-game keys a setting is stored in (Recommend.prefKeys, RAM saver's two) */
     static List<String> keys(String titleId, String setting) {
         if (setting.equals(Community.RAM_SAVER)) return Arrays.asList("ram_saver", "ram_saver_strong");
-        return Recommend.prefKeys(setting, Prefs.dlssGame(titleId));
+        Profile p = Profile.of(titleId);
+        switch (setting) {
+            case Community.WINDOW: case Community.RENDER_PCT: case Community.GFX_QUALITY:   // a render_cfg game writes the three together (Prefs.render)
+                return p != null && p.renderCfg() ? Arrays.asList("window", "render_pct", "gfx_quality") : Collections.singletonList("window");
+            case Community.SCENE: return Collections.singletonList("scene_res");
+            case Community.SCREEN_SCALE: return Collections.singletonList("screen_scale");
+            case Community.ASPECT: return Collections.singletonList("aspect");
+            case Community.DECOUPLE: return Collections.singletonList("decouple");
+            case Community.KEEP_GPU_UP: return Collections.singletonList("vk_adpf_span_any");
+            case Community.GPU_TIMING: return Collections.singletonList("gpu_ts");
+            case Community.INSTANCED: return Collections.singletonList("vk_instance");
+            case Community.CLASSIC_RP: return Collections.singletonList("vk_classic_rp");
+            case Community.FP16: return Collections.singletonList("vk_fp16");
+            case Community.PSO_ASYNC: return Collections.singletonList("vk_pso_async");
+            case Community.LAYER_BUILD: return Collections.singletonList("layer_build");
+            case Community.FAST_CORES: return Collections.singletonList("pin_threads");
+            default: return Recommend.prefKeys(setting, Prefs.dlssGame(titleId));
+        }
     }
 
     /** Keeps the values the settings are about to replace (each key: absent, or its type and value), for Undo */
@@ -351,6 +453,28 @@ final class CommunityUi {
                 Prefs.ramSaver(c, titleId, !v.equals("off"));
                 Prefs.ramSaverStrong(c, titleId, v.equals("strong"));
                 break;
+            case Community.WINDOW: case Community.RENDER_PCT: case Community.GFX_QUALITY: {
+                Profile p = Profile.of(titleId);
+                if (p == null || !p.renderCfg()) { Prefs.gameWindow(c, titleId, v); break; }
+                Profile.Render r = Prefs.render(c, p, titleId);   // one of the three, the other two as they are (written together, as the page does)
+                String out = setting.equals(Community.WINDOW) ? v : r.out;
+                int pct = setting.equals(Community.RENDER_PCT) ? Integer.parseInt(v) : r.pct;
+                boolean q = setting.equals(Community.GFX_QUALITY) ? v.equals("quality") : r.quality;
+                Prefs.render(c, titleId, new Profile.Render(out, pct, q));
+                break;
+            }
+            case Community.SCENE: Prefs.sceneRes(c, titleId, v.equals(Community.SCENE_DEFAULT) ? null : v); break;
+            case Community.SCREEN_SCALE: GameUpscaler.screen(c, titleId, Recommend.index(DlssTune.SCREEN_KEYS, v)); break;
+            case Community.ASPECT: Prefs.aspect(c, titleId, v.equals(Community.ASPECT_SHIPPED) ? null : v); break;
+            case Community.DECOUPLE: Prefs.decouple(c, titleId, Recommend.bool(v, true)); break;
+            case Community.KEEP_GPU_UP: Prefs.keepGpuUp(c, titleId, Recommend.bool(v, false)); break;
+            case Community.GPU_TIMING: Prefs.gpuTs(c, titleId, v); break;
+            case Community.INSTANCED: Prefs.instancedDraws(c, titleId, Recommend.bool(v, false)); break;
+            case Community.CLASSIC_RP: Prefs.classicPasses(c, titleId, Recommend.bool(v, false)); break;
+            case Community.FP16: Prefs.fp16(c, titleId, Recommend.bool(v, false)); break;
+            case Community.PSO_ASYNC: Prefs.psoAsync(c, titleId, Recommend.bool(v, true)); break;
+            case Community.LAYER_BUILD: Prefs.layerBuild(c, titleId, Recommend.bool(v, true)); break;
+            case Community.FAST_CORES: Prefs.pinThreads(c, titleId, Recommend.bool(v, false)); break;
             default:
                 if (setting.startsWith(Recommend.OPTION)) Prefs.gameOption(c, titleId, setting.substring(Recommend.OPTION.length()), Recommend.bool(v, false));
         }
@@ -371,6 +495,11 @@ final class CommunityUi {
     static Plan plan(Context c, String titleId, Community.Snapshot s) {
         List<String> dropped = new ArrayList<>();
         Map<String, String> use = Community.usable(s.settings, offer(titleId), dropped);
+        // A game with Resolution presets takes its window and 3D scene from the preset unless the choice is Advanced: then theirs would do nothing here
+        if (!ResPresets.presets(Profile.of(titleId)).isEmpty()) {
+            String rc = use.containsKey(Recommend.RES_PRESET) ? use.get(Recommend.RES_PRESET) : Prefs.resolutionChoice(c, titleId);
+            if (!ResPresets.ADVANCED.equals(rc)) { use.remove(Community.WINDOW); use.remove(Community.SCENE); }
+        }
         Map<String, String> now = current(c, titleId);
         List<Community.Change> ch = Community.diff(now, use);
         Map<String, String> vals = new LinkedHashMap<>();
@@ -786,6 +915,12 @@ final class CommunityUi {
         if (p.driverChoice != null) Ui.add(box, Ui.body(a, Tx.s(R.string.common_gpu_driver) + ": " + GameSettings.driverShort(a, id) + " → " + s.driver.label()), 4);
         if (p.driverMissing != null) Ui.add(box, Ui.status(a, Tx.s(R.string.community_driver_missing, p.driverMissing), R.color.bn_danger), 6);
         if (!p.dropped.isEmpty()) Ui.add(box, Ui.small(a, Tx.s(R.string.community_dropped, android.text.TextUtils.join(", ", p.dropped))), 6);
+        Map<String, String> info = Community.info(s.settings);   // frame generation, cheats, mods: shown, never applied
+        if (!info.isEmpty()) {
+            List<String> parts = new ArrayList<>();
+            for (Map.Entry<String, String> e : info.entrySet()) parts.add(label(a, id, e.getKey()) + ": " + valueName(a, id, e.getKey(), e.getValue()));
+            Ui.add(box, Ui.small(a, Tx.s(R.string.community_info_only, android.text.TextUtils.join(", ", parts))), 6);
+        }
         if (p.empty()) { Ui.add(box, Ui.small(a, Tx.s(R.string.community_same_as_yours)), 6); return; }
         Ui.add(box, Ui.button(a, Tx.s(R.string.community_apply), Ui.Kind.PRIMARY, v -> {
             apply(a, id, p);
