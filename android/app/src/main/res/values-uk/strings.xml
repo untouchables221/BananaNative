@@ -1621,6 +1621,9 @@
     <string name="community_apply">Застосувати налаштування</string>
     <string name="community_apply_note">Вони стають власними налаштуваннями цієї гри, ніби ви задали їх самі. Скасування повертає ваші.</string>
     <string name="community_applied">Застосовано. Скасування — на вкладці Спільнота.</string>
+    <string name="community_apply_short">Застосувати</string>
+    <string name="community_applied_tag">✅ Застосовано</string>
+    <string name="community_applied_from">Налаштування цієї гри взято з цього звіту:</string>
     <string name="community_ram_saver">Економія RAM</string>
     <string name="community_ram_saver_strong">Сильне</string>
     <string name="community_pick_phone">Ваші пристрої</string>

@@ -1610,6 +1610,9 @@
     <string name="community_apply">Appliquer ces réglages</string>
     <string name="community_apply_note">Ils deviennent les réglages propres à ce jeu, comme si vous les aviez choisis. Annuler remet les vôtres.</string>
     <string name="community_applied">Appliqué. Annuler est dans l\'onglet Communauté.</string>
+    <string name="community_apply_short">Appliquer</string>
+    <string name="community_applied_tag">✅ Appliqué</string>
+    <string name="community_applied_from">Les réglages de ce jeu viennent de ce rapport :</string>
     <string name="community_ram_saver">Économiseur de RAM</string>
     <string name="community_ram_saver_strong">Fort</string>
     <string name="community_pick_phone">Vos appareils</string>

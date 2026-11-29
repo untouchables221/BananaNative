@@ -1643,6 +1643,9 @@
     <string name="community_apply">تطبيق هذه الإعدادات</string>
     <string name="community_apply_note">تصبح إعدادات هذه اللعبة الخاصة، كما لو ضبطتها بنفسك. التراجع يعيد إعداداتك.</string>
     <string name="community_applied">تم التطبيق. التراجع موجود في تبويب المجتمع.</string>
+    <string name="community_apply_short">تطبيق</string>
+    <string name="community_applied_tag">✅ مُطبَّق</string>
+    <string name="community_applied_from">إعدادات هذه اللعبة مأخوذة من هذا التقرير:</string>
     <string name="community_ram_saver">موفر RAM</string>
     <string name="community_ram_saver_strong">قوي</string>
     <string name="community_pick_phone">أجهزتك</string>

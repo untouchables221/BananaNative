@@ -65,6 +65,16 @@ class CommunitySource(unittest.TestCase):
         self.assertNotIn('Dir', snap)
         self.assertIn('removeIf("unset"::equals)', snap, 'a cap the player never set is not shared')
 
+    def test_applied_report(self):
+        undo = re.search(r'static void undo\(Context c, String titleId\) \{.*?\n    }', self.ui, re.S).group(0)
+        self.assertIn('gameKey(APPLIED, titleId)', undo, 'Undo forgets which report was applied')
+        self.assertIn('canUndo(c, titleId)', re.search(r'static EmuReady\.Listing applied\(Context c, String titleId\) \{.*?\n    }', self.ui, re.S).group(0),
+                      'the Applied tag lasts only while Undo can put the settings back')
+        card = re.search(r'private static void card\(.*?\n    }', self.ui, re.S).group(0)
+        self.assertIn('community_applied_tag', card)
+        self.assertIn('applyReport(a, g.titleId, l, null, again)', card, 'a card applies through the same path as Details')
+        self.assertEqual(self.ui.count('apply(a, titleId, p);'), 1, 'one place applies a report')
+
     def test_settings_vocabulary(self):
         self.assertIn('new ArrayList<>(Recommend.SETTINGS)', self.comm)
         self.assertIn('l.remove(Recommend.DRIVER)', self.comm)

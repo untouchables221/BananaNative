@@ -1684,6 +1684,9 @@
     <string name="community_apply">Apply these settings</string>
     <string name="community_apply_note">They become this game\'s own settings, as if you set them yourself. Undo puts yours back.</string>
     <string name="community_applied">Applied. Undo is on the Community tab.</string>
+    <string name="community_apply_short">Apply</string>
+    <string name="community_applied_tag">✅ Applied</string>
+    <string name="community_applied_from">This game\'s settings come from this report:</string>
     <string name="community_ram_saver">RAM saver</string>
     <string name="community_ram_saver_strong">Strong</string>
     <string name="community_pick_phone">Your devices</string>

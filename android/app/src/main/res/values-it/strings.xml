@@ -1610,6 +1610,9 @@
     <string name="community_apply">Applica impostazioni</string>
     <string name="community_apply_note">Diventano le impostazioni proprie di questo gioco, come se le avessi scelte tu. Annulla rimette le tue.</string>
     <string name="community_applied">Applicato. Annulla è nella scheda Comunità.</string>
+    <string name="community_apply_short">Applica</string>
+    <string name="community_applied_tag">✅ Applicato</string>
+    <string name="community_applied_from">Le impostazioni di questo gioco vengono da questo report:</string>
     <string name="community_ram_saver">Risparmio RAM</string>
     <string name="community_ram_saver_strong">Forte</string>
     <string name="community_pick_phone">I tuoi dispositivi</string>

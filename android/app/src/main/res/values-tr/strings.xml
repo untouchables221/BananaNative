@@ -1599,6 +1599,9 @@
     <string name="community_apply">Bu ayarları uygula</string>
     <string name="community_apply_note">Sanki kendiniz ayarlamışsınız gibi bu oyunun kendi ayarları olur. Geri al sizinkileri döndürür.</string>
     <string name="community_applied">Uygulandı. Geri al Topluluk sekmesinde.</string>
+    <string name="community_apply_short">Uygula</string>
+    <string name="community_applied_tag">✅ Uygulandı</string>
+    <string name="community_applied_from">Bu oyunun ayarları bu rapordan geliyor:</string>
     <string name="community_ram_saver">RAM tasarrufu</string>
     <string name="community_ram_saver_strong">Güçlü</string>
     <string name="community_pick_phone">Cihazların</string>

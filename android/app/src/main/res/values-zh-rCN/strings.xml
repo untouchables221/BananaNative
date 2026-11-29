@@ -1588,6 +1588,9 @@
     <string name="community_apply">应用这些设置</string>
     <string name="community_apply_note">它们将成为此游戏自己的设置，就像你自己设置的一样。撤销可恢复你原来的设置。</string>
     <string name="community_applied">已应用。可在社区标签页中撤销。</string>
+    <string name="community_apply_short">应用</string>
+    <string name="community_applied_tag">✅ 已应用</string>
+    <string name="community_applied_from">此游戏的设置来自这份报告：</string>
     <string name="community_ram_saver">RAM 节省</string>
     <string name="community_ram_saver_strong">强</string>
     <string name="community_pick_phone">你的设备</string>

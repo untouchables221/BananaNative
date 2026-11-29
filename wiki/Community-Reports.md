@@ -23,7 +23,8 @@ Until EmuReady has an entry for Banana Native, the tab shows reports filed under
 
 A report also says whether the player used frame generation, cheats or mods. Apply leaves those as they are: frame generation is set for every game at once under Settings, and cheats and mods are your own files.
 
-- **Undo community settings** (on the Community tab) puts back the values you had before.
+- **Undo community settings** (on the Community tab) puts back the values you had before. The report you applied shows under it, and its card carries an **✅ Applied** tag in the list too, until you undo.
+- A report's card has its own **Apply** button, so you don't have to open Details. It applies the same settings Details would.
 - If the report used a custom GPU driver you do not have, your driver stays and the tab names the driver to install. Install it from Settings > GPU driver (see [GPU drivers](GPU-Drivers)), then apply again. Another version of the same driver is not used in its place.
 - A report made with an app version whose shaders are made another way carries a warning: its settings may not do the same on yours.
 

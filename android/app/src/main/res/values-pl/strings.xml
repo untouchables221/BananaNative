@@ -1621,6 +1621,9 @@
     <string name="community_apply">Zastosuj ustawienia</string>
     <string name="community_apply_note">Stają się własnymi ustawieniami tej gry, jak gdybyś ustawił je sam. Cofnij przywraca Twoje.</string>
     <string name="community_applied">Zastosowano. Cofnij znajdziesz na karcie Społeczność.</string>
+    <string name="community_apply_short">Zastosuj</string>
+    <string name="community_applied_tag">✅ Zastosowano</string>
+    <string name="community_applied_from">Ustawienia tej gry pochodzą z tego raportu:</string>
     <string name="community_ram_saver">Oszczędzanie RAM</string>
     <string name="community_ram_saver_strong">Mocne</string>
     <string name="community_pick_phone">Twoje urządzenia</string>

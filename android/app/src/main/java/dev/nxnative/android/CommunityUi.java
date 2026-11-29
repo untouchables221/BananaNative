@@ -371,7 +371,34 @@ final class CommunityUi {
 
     // ---- Apply and Undo ----
 
-    private static final String UNDO = "community_undo";
+    private static final String UNDO = "community_undo", APPLIED = "community_applied";
+
+    /** Keeps the report a game's settings came from, for the card under Undo and the Applied tag (the snapshot in its notes, so it reads back alone) */
+    static void applied(Context c, String titleId, EmuReady.Listing l) {
+        Community.Snapshot s = Community.of(l);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", l.id); m.put("gameId", l.gameId); m.put("gameTitle", l.gameTitle);
+        m.put("notes", s == null ? l.notes : Community.notesWith(Community.plainNotes(l.notes), s));
+        m.put("author", l.author); m.put("createdAt", l.createdAt); m.put("status", l.status);
+        m.put("up", l.up); m.put("down", l.down); m.put("verified", l.verifiedDeveloper);
+        if (l.device != null) { m.put("deviceId", l.device.id); m.put("brand", l.device.brand); m.put("model", l.device.model); m.put("socId", l.device.socId); m.put("soc", l.device.soc); }
+        if (l.performance != null) { m.put("perfId", l.performance.id); m.put("perf", l.performance.label); m.put("perfRank", l.performance.rank); m.put("perfText", l.performance.description); }
+        Prefs.of(c).edit().putString(Prefs.gameKey(APPLIED, titleId), Json.write(m)).commit();
+    }
+
+    /** The report kept by applied(), while Undo can still put the player's settings back; null without */
+    static EmuReady.Listing applied(Context c, String titleId) {
+        String j = Prefs.of(c).getString(Prefs.gameKey(APPLIED, titleId), null);
+        if (j == null || !canUndo(c, titleId)) return null;
+        Map<String, Object> m;
+        try { m = Json.obj(Json.parse(j)); } catch (IllegalArgumentException x) { return null; }
+        if (m == null || Json.str(m, "id") == null) return null;
+        EmuReady.Device dv = m.containsKey("deviceId") ? new EmuReady.Device(Json.str(m, "deviceId"), Json.str(m, "brand"), Json.str(m, "model"), Json.str(m, "socId"), Json.str(m, "soc")) : null;
+        EmuReady.Scale sc = m.containsKey("perf") ? new EmuReady.Scale(num(m, "perfId"), Json.str(m, "perf"), num(m, "perfRank"), Json.str(m, "perfText")) : null;
+        return new EmuReady.Listing(Json.str(m, "id"), Json.str(m, "gameId"), Json.str(m, "gameTitle"), dv, sc, Json.str(m, "notes"), Json.str(m, "author"), Json.str(m, "createdAt"),
+                Json.str(m, "status"), num(m, "up"), num(m, "down"), 0, null, Boolean.TRUE.equals(m.get("verified")), Collections.emptyList());
+    }
+    private static long num(Map<String, Object> m, String k) { Object v = m.get(k); return v instanceof Number ? ((Number) v).longValue() : 0; }
 
     /** The per-game keys a setting is stored in (Recommend.prefKeys, RAM saver's two) */
     static List<String> keys(String titleId, String setting) {
@@ -413,6 +440,7 @@ final class CommunityUi {
 
     static void undo(Context c, String titleId) {
         SharedPreferences p = Prefs.of(c);
+        p.edit().remove(Prefs.gameKey(APPLIED, titleId)).commit();
         String s = p.getString(Prefs.gameKey(UNDO, titleId), null);
         SharedPreferences.Editor e = p.edit();
         if (s != null) {
@@ -575,6 +603,13 @@ final class CommunityUi {
             Ui.Setting s = new Ui.Setting(a, "↩️", Tx.s(R.string.community_undo), v -> { undo(a, id); Toast.makeText(a, Tx.s(R.string.community_undone), Toast.LENGTH_SHORT).show(); again.run(); })
                     .value(Tx.s(R.string.community_undo_text)).chevron(a);
             u.addView(s.view);
+            EmuReady.Listing from = applied(a, id);
+            if (from != null) {
+                TextView t = Ui.add(content, Ui.small(a, Tx.s(R.string.community_applied_from)), 8);
+                t.setPadding(Ui.dp(a, 4), 0, Ui.dp(a, 4), 0);
+                for (EmuReady.Listing r : results) if (r.id.equals(from.id)) { from = r; break; }   // the loaded one, with its votes now
+                card(a, content, g, from, Prefs.facts(a, Prefs.driverChoice(a, id)), socIds(myDevices(a)), again);
+            }
         }
 
         Ui.add(content, Ui.button(a, Tx.s(R.string.community_share), Ui.Kind.PRIMARY, v -> share(a, g, again)), 12, Ui.wrap());
@@ -831,6 +866,12 @@ final class CommunityUi {
         head.addView(Ui.text(a, l.performance == null ? "?" : l.performance.label, 15, R.color.bn_text, 700), Ui.weight());
         String close = closenessTag(Community.closeness(s, l.device == null ? null : l.device.socId, myFacts, mySocs));
         if (close != null) head.addView(Ui.tag(a, close, false), Ui.wrap());
+        EmuReady.Listing on = applied(a, g.titleId);
+        if (on != null && on.id.equals(l.id)) {   // the report this game's settings came from: tagged wherever it shows
+            View gap = new View(a);
+            head.addView(gap, new LinearLayout.LayoutParams(Ui.dp(a, 6), 1));
+            head.addView(Ui.tag(a, Tx.s(R.string.community_applied_tag), false), Ui.wrap());
+        }
         String phone = l.device == null ? "?" : l.device.name() + (l.device.soc == null ? "" : " · " + l.device.soc);
         Ui.add(card, Ui.body(a, phone), 2);
         List<String> meta = new ArrayList<>();
@@ -856,6 +897,7 @@ final class CommunityUi {
         row.addView(gap, new LinearLayout.LayoutParams(Ui.dp(a, 8), 1));
         row.addView(Ui.button(a, "👎 " + l.down, Boolean.FALSE.equals(l.myVote) ? Ui.Kind.TONAL : Ui.Kind.SOFT, v -> vote(a, l, false, again)), Ui.wrap());
         row.addView(Ui.spacer(a));
+        if (applicable(g.titleId, s)) row.addView(Ui.button(a, Tx.s(R.string.community_apply_short), Ui.Kind.TONAL, v -> applyReport(a, g.titleId, l, null, again)), Ui.wrap());
         row.addView(Ui.button(a, Tx.s(R.string.community_details), Ui.Kind.QUIET, v -> details(a, g, l, again)), Ui.wrap());
         Ui.focusCard(a, card, v -> details(a, g, l, again));
     }
@@ -925,12 +967,25 @@ final class CommunityUi {
         }
         if (p.empty()) { Ui.add(box, Ui.small(a, Tx.s(R.string.community_same_as_yours)), 6); return; }
         Ui.add(box, Ui.button(a, Tx.s(R.string.community_apply), Ui.Kind.PRIMARY, v -> {
-            apply(a, id, p);
             d.dismiss();
-            Toast.makeText(a, Tx.s(R.string.community_applied), Toast.LENGTH_LONG).show();
-            again.run();
+            applyReport(a, id, l, p, again);
         }), 12, Ui.wrap());
         Ui.add(box, Ui.small(a, Tx.s(R.string.community_apply_note)), 4);
+    }
+
+    /** Whether a report has settings this game can take: a snapshot of this game */
+    private static boolean applicable(String titleId, Community.Snapshot s) { return s != null && titleId.equalsIgnoreCase(s.title); }
+
+    /** Applies a report's settings (Details, or the card's own Apply) and keeps which report it was; p null works it out here */
+    private static void applyReport(MainActivity a, String titleId, EmuReady.Listing l, Plan p, Runnable again) {
+        Community.Snapshot s = Community.of(l);
+        if (!applicable(titleId, s)) return;
+        if (p == null) p = plan(a, titleId, s);
+        if (p.empty()) { Toast.makeText(a, Tx.s(R.string.community_same_as_yours), Toast.LENGTH_SHORT).show(); return; }
+        apply(a, titleId, p);
+        applied(a, titleId, l);
+        Toast.makeText(a, Tx.s(R.string.community_applied), Toast.LENGTH_LONG).show();
+        again.run();
     }
 
     // ---- The player's devices on the site ----

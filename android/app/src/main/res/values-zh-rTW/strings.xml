@@ -1588,6 +1588,9 @@
     <string name="community_apply">套用這些設定</string>
     <string name="community_apply_note">它們會成為此遊戲自己的設定，就像你自己設定的一樣。復原可恢復你原本的設定。</string>
     <string name="community_applied">已套用。可在社群分頁中復原。</string>
+    <string name="community_apply_short">套用</string>
+    <string name="community_applied_tag">✅ 已套用</string>
+    <string name="community_applied_from">此遊戲的設定來自這份報告：</string>
     <string name="community_ram_saver">RAM 節省</string>
     <string name="community_ram_saver_strong">強</string>
     <string name="community_pick_phone">你的裝置</string>

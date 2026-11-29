@@ -1588,6 +1588,9 @@
     <string name="community_apply">이 설정 적용</string>
     <string name="community_apply_note">직접 설정한 것처럼 이 게임의 고유 설정이 됩니다. 되돌리기를 누르면 원래 설정으로 돌아갑니다.</string>
     <string name="community_applied">적용되었습니다. 커뮤니티 탭에서 되돌릴 수 있습니다.</string>
+    <string name="community_apply_short">적용</string>
+    <string name="community_applied_tag">✅ 적용됨</string>
+    <string name="community_applied_from">이 게임의 설정은 이 보고서에서 가져왔습니다:</string>
     <string name="community_ram_saver">RAM 절약</string>
     <string name="community_ram_saver_strong">강함</string>
     <string name="community_pick_phone">내 기기</string>
