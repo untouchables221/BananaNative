@@ -232,6 +232,7 @@ final class CommunityUi {
         Set<String> presets = new LinkedHashSet<>(), options = new LinkedHashSet<>();
         if (p != null) {
             for (ResPresets.Preset r : ResPresets.presets(p)) presets.add(r.id);
+            if (!presets.isEmpty()) presets.add(ResPresets.ADVANCED);   // the page's last Resolution choice: Window and 3D scene set apart
             for (Profile.Option o : p.options) options.add(o.env);
         }
         Community.Offer o = new Community.Offer(presets, Prefs.dlssGame(titleId), Prefs.limited(titleId), Prefs.steps(titleId), Prefs.drsGame(titleId),
@@ -349,6 +350,7 @@ final class CommunityUi {
     static String valueName(Context c, String titleId, String setting, String v) {
         if (v == null || v.equals("-")) return "-";
         if (setting.equals(Community.RAM_SAVER)) return v.equals("strong") ? Tx.s(R.string.community_ram_saver_strong) : v.equals("on") ? "On" : "Off";
+        if (setting.equals(Recommend.RES_PRESET) && v.equals(ResPresets.ADVANCED)) return Tx.s(R.string.game_advanced_window_and_3d_scene);
         if (Recommend.SETTINGS.contains(setting) || setting.startsWith(Recommend.OPTION)) return Prefs.recName(c, titleId, setting, v);
         switch (setting) {
             case Community.WINDOW: return v.equals("original") ? "Original" : v;
