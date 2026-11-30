@@ -1684,4 +1684,11 @@
     <string name="home_pipeline_empty">Nenhum dado. Jogue com o aprendizado de pipelines ativado e tente de novo.</string>
     <string name="home_pipeline_error">Falha ao exportar pipelines.</string>
     <string name="home_pipeline_saved">Lista salva.</string>
+    <string name="game_motion_source">Fonte de movimento</string>
+    <string name="game_motion_source_for">Fonte de movimento · %1$s</string>
+    <string name="game_motion_source_off">Desativado (usar celular)</string>
+    <string name="game_motion_source_phone">Celular / padrão</string>
+    <string name="game_motion_source_ambiguous">Ambíguo - selecione novamente</string>
+    <string name="game_motion_source_disconnected">Dispositivo salvo desconectado</string>
+    <string name="game_motion_source_hint">Gire um controle para ver a leitura ao vivo do giroscópio abaixo.</string>
 </resources>
