@@ -1602,6 +1602,15 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return MotionSource.resolve(dev, all, Prefs.motionSource(this, dev.key));
     }
 
+
+    private static boolean attachedViaUsb(android.hardware.usb.UsbManager usb, InputDevice source) {
+        if (usb == null || source == null) return false;
+        for (android.hardware.usb.UsbDevice d : usb.getDeviceList().values()) {
+            if (d.getVendorId() == source.getVendorId() && d.getProductId() == source.getProductId()) return true;
+        }
+        return false;
+    }
+
     private void rebindMotion() {
         if (padMotion == null || inputManager == null) return;
         java.util.List<MotionSource.Device> all = motionDevices();
@@ -1954,7 +1963,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         updateSecondScreen();
         inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
         inputManager.registerInputDeviceListener(this, ui);
-        padMotion = new PadMotion();
+        final android.hardware.usb.UsbManager usb = getSystemService(android.hardware.usb.UsbManager.class);
+        padMotion = new PadMotion(d -> attachedViaUsb(usb, d));
         order = new PadOrder(new PadOrder.Host() {
             @Override public int add(PadOrder.Pad p) { int pl = Native.deviceAdded(p.id, p.name, odinLabelled(p.id)); if (pl >= 0) padConnected(p.id); return pl; }
             @Override public int first(PadOrder.Pad p) {
