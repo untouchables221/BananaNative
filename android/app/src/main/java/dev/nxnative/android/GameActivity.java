@@ -1530,6 +1530,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /** The in-game panel's Player 1 choice: the gamepads connected, the one on player 1 (null: none) */
     java.util.List<PadOrder.Pad> gamepads() { return order != null ? order.known() : java.util.Collections.emptyList(); }
+    boolean hasGamepad(int id) { return order != null && order.knows(id); }
     PadOrder.Pad playerOne() { return order != null ? order.first() : null; }
     /** Player 1: this device from now on and at later starts (a descriptor; "" = automatic, PadOrder) */
     void choosePlayerOne(String key) {
@@ -2415,7 +2416,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         @Override public void run() {
             if (pruneButtonDevices()) {
                 rebindMotion();
-                panel.controllersChanged();
+                panel.controllersChanged(true);
             }
             boolean moved = false;
             for (int id : pads) { int p = Native.devicePlayer(id); Integer was = padPlayer.put(id, p); if (was != null && was != p) moved = true; }
@@ -2439,15 +2440,16 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         deviceAxes.remove(id);
         panelBindings.remove(id);
         rebindMotion();
-        if (changed) panel.controllersChanged();
+        panel.controllersChanged(changed);
     }
 
     @Override public void onInputDeviceRemoved(int id) {
         panelBindings.remove(id);
+        boolean wasPad = hasGamepad(id);
         if (order != null) order.removed(id);
         motionSessionSensor.values().removeIf(v -> v == id);
         rebindMotion();
-        panel.controllersChanged();
+        panel.controllersChanged(wasPad);
     }
     private String panelMap;
     private boolean panelSwapAB;
