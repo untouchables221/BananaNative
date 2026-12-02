@@ -75,6 +75,19 @@ class CommunitySource(unittest.TestCase):
         self.assertIn('applyReport(a, g.titleId, l, null, again)', card, 'a card applies through the same path as Details')
         self.assertEqual(self.ui.count('apply(a, titleId, p);'), 1, 'one place applies a report')
 
+    def test_applied_look(self):
+        # Design B (work/emuready/APPLIED-DESIGNS.md): the applied report is one box with a banner, a line and the card, and the card's own button reads Undo
+        page = re.search(r'static void page\(MainActivity a.*?\n    }\n', self.ui, re.S).group(0)
+        card = re.search(r'private static void card\(.*?\n    }', self.ui, re.S).group(0)
+        self.assertIn('community_applied_banner', page, 'the applied report is introduced by its banner')
+        self.assertIn('community_applied_banner_text', page)
+        self.assertIn('Ui.divider(a)', page, 'the banner, a line and the report are one box')
+        self.assertNotIn('R.string.community_undo,', page, 'design B has no separate Undo row')
+        self.assertIn('on.id.equals(l.id)', card, 'the applied report is the one Undo is offered for')
+        self.assertIn('community_undo_short', card, 'the applied report\'s own card undoes it')
+        self.assertIn('community_undo_short), Ui.Kind.PRIMARY', card, 'its Undo is the yellow primary button')
+        self.assertIn('undo(a,', card)
+
     def test_settings_vocabulary(self):
         self.assertIn('new ArrayList<>(Recommend.SETTINGS)', self.comm)
         self.assertIn('l.remove(Recommend.DRIVER)', self.comm)

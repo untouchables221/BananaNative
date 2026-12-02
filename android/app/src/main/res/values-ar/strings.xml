@@ -1598,8 +1598,9 @@
     <string name="community_sign_in_on_site">يطلب EmuReady خطوة لا يقوم بها هذا التطبيق. سجّل الدخول مرة واحدة على emuready.com، ثم حاول هنا مجدداً.</string>
     <string name="community_no_site_account">تم تسجيل الدخول، لكن EmuReady لا يعرف هذا الحساب بعد. سجّل الدخول مرة واحدة على emuready.com، ثم حاول هنا مجدداً.</string>
     <string name="community_signed_in_as">تم تسجيل الدخول باسم %1$s</string>
-    <string name="community_undo">التراجع عن إعدادات المجتمع</string>
-    <string name="community_undo_text">يعيد الإعدادات التي كانت لديك قبل تطبيق التقرير</string>
+    <string name="community_applied_banner">✅ تم تطبيق إعدادات المجتمع</string>
+    <string name="community_applied_banner_text">تعمل هذه اللعبة بإعدادات التقرير أدناه.</string>
+    <string name="community_undo_short">تراجع</string>
     <string name="community_undone">عادت إعداداتك السابقة.</string>
     <string name="community_share">مشاركة إعداداتك</string>
     <string name="community_all_phones">كل التقارير</string>
@@ -1645,7 +1646,6 @@
     <string name="community_applied">تم التطبيق. التراجع موجود في تبويب المجتمع.</string>
     <string name="community_apply_short">تطبيق</string>
     <string name="community_applied_tag">✅ مُطبَّق</string>
-    <string name="community_applied_from">إعدادات هذه اللعبة مأخوذة من هذا التقرير:</string>
     <string name="community_ram_saver">موفر RAM</string>
     <string name="community_ram_saver_strong">قوي</string>
     <string name="community_pick_phone">أجهزتك</string>

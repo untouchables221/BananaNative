@@ -1565,8 +1565,9 @@
     <string name="community_sign_in_on_site">EmuReady demande une étape que cette app ne gère pas. Connectez-vous une fois sur emuready.com, puis réessayez ici.</string>
     <string name="community_no_site_account">Connecté, mais EmuReady ne connaît pas encore ce compte. Connectez-vous une fois sur emuready.com, puis réessayez ici.</string>
     <string name="community_signed_in_as">Connecté en tant que %1$s</string>
-    <string name="community_undo">Annuler les réglages communauté</string>
-    <string name="community_undo_text">Rétablit les réglages que vous aviez avant d\'appliquer un rapport</string>
+    <string name="community_applied_banner">✅ Réglages communauté appliqués</string>
+    <string name="community_applied_banner_text">Ce jeu utilise les réglages du rapport ci-dessous.</string>
+    <string name="community_undo_short">Annuler</string>
     <string name="community_undone">Vos réglages précédents sont revenus.</string>
     <string name="community_share">Partager sa config</string>
     <string name="community_all_phones">Tous les rapports</string>
@@ -1612,7 +1613,6 @@
     <string name="community_applied">Appliqué. Annuler est dans l\'onglet Communauté.</string>
     <string name="community_apply_short">Appliquer</string>
     <string name="community_applied_tag">✅ Appliqué</string>
-    <string name="community_applied_from">Les réglages de ce jeu viennent de ce rapport :</string>
     <string name="community_ram_saver">Économiseur de RAM</string>
     <string name="community_ram_saver_strong">Fort</string>
     <string name="community_pick_phone">Vos appareils</string>

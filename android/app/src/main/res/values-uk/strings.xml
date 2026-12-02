@@ -1576,8 +1576,9 @@
     <string name="community_sign_in_on_site">EmuReady вимагає крок, який цей додаток не виконує. Увійдіть один раз на emuready.com, а потім спробуйте тут знову.</string>
     <string name="community_no_site_account">Вхід виконано, але EmuReady ще не знає цей акаунт. Увійдіть один раз на emuready.com, а потім спробуйте тут знову.</string>
     <string name="community_signed_in_as">Вхід як %1$s</string>
-    <string name="community_undo">Скасувати налаштування спільноти</string>
-    <string name="community_undo_text">Повертає налаштування, які були до застосування звіту</string>
+    <string name="community_applied_banner">✅ Налаштування спільноти застосовано</string>
+    <string name="community_applied_banner_text">Ця гра працює з налаштуваннями звіту нижче.</string>
+    <string name="community_undo_short">Скасувати</string>
     <string name="community_undone">Попередні налаштування повернуто.</string>
     <string name="community_share">Поділитися конфігом</string>
     <string name="community_all_phones">Усі звіти</string>
@@ -1623,7 +1624,6 @@
     <string name="community_applied">Застосовано. Скасування — на вкладці Спільнота.</string>
     <string name="community_apply_short">Застосувати</string>
     <string name="community_applied_tag">✅ Застосовано</string>
-    <string name="community_applied_from">Налаштування цієї гри взято з цього звіту:</string>
     <string name="community_ram_saver">Економія RAM</string>
     <string name="community_ram_saver_strong">Сильне</string>
     <string name="community_pick_phone">Ваші пристрої</string>

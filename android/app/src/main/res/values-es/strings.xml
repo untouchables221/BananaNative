@@ -1565,8 +1565,9 @@
     <string name="community_sign_in_on_site">EmuReady pide un paso que esta app no realiza. Inicia sesión una vez en emuready.com y vuelve a intentarlo aquí.</string>
     <string name="community_no_site_account">Sesión iniciada, pero EmuReady aún no conoce esta cuenta. Inicia sesión una vez en emuready.com y vuelve a intentarlo aquí.</string>
     <string name="community_signed_in_as">Conectado como %1$s</string>
-    <string name="community_undo">Deshacer ajustes de comunidad</string>
-    <string name="community_undo_text">Restaura los ajustes que tenías antes de aplicar un informe</string>
+    <string name="community_applied_banner">✅ Ajustes de comunidad aplicados</string>
+    <string name="community_applied_banner_text">Este juego usa los ajustes del informe de abajo.</string>
+    <string name="community_undo_short">Deshacer</string>
     <string name="community_undone">Tus ajustes anteriores han vuelto.</string>
     <string name="community_share">Comparte tu ajuste</string>
     <string name="community_all_phones">Todos los informes</string>
@@ -1612,7 +1613,6 @@
     <string name="community_applied">Aplicado. Deshacer está en la pestaña Comunidad.</string>
     <string name="community_apply_short">Aplicar</string>
     <string name="community_applied_tag">✅ Aplicado</string>
-    <string name="community_applied_from">Los ajustes de este juego vienen de este informe:</string>
     <string name="community_ram_saver">Ahorro de RAM</string>
     <string name="community_ram_saver_strong">Fuerte</string>
     <string name="community_pick_phone">Tus dispositivos</string>

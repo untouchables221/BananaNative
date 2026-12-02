@@ -1554,8 +1554,9 @@
     <string name="community_sign_in_on_site">EmuReady bu uygulamanın yapmadığı bir adım istiyor. emuready.com\'da bir kez giriş yapın, ardından burada tekrar deneyin.</string>
     <string name="community_no_site_account">Giriş yapıldı, ancak EmuReady bu hesabı henüz tanımıyor. emuready.com\'da bir kez giriş yapın, ardından burada tekrar deneyin.</string>
     <string name="community_signed_in_as">%1$s olarak giriş yapıldı</string>
-    <string name="community_undo">Topluluk ayarlarını geri al</string>
-    <string name="community_undo_text">Bir raporu uygulamadan önceki ayarlarınızı geri getirir</string>
+    <string name="community_applied_banner">✅ Topluluk ayarları uygulandı</string>
+    <string name="community_applied_banner_text">Bu oyun aşağıdaki raporun ayarlarıyla çalışır.</string>
+    <string name="community_undo_short">Geri al</string>
     <string name="community_undone">Önceki ayarlarınız geri geldi.</string>
     <string name="community_share">Ayarını paylaş</string>
     <string name="community_all_phones">Tüm raporlar</string>
@@ -1601,7 +1602,6 @@
     <string name="community_applied">Uygulandı. Geri al Topluluk sekmesinde.</string>
     <string name="community_apply_short">Uygula</string>
     <string name="community_applied_tag">✅ Uygulandı</string>
-    <string name="community_applied_from">Bu oyunun ayarları bu rapordan geliyor:</string>
     <string name="community_ram_saver">RAM tasarrufu</string>
     <string name="community_ram_saver_strong">Güçlü</string>
     <string name="community_pick_phone">Cihazların</string>

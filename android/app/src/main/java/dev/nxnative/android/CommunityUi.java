@@ -598,18 +598,18 @@ final class CommunityUi {
 
         account(a, content, g, again);
 
-        if (canUndo(a, id)) {
-            LinearLayout u = Ui.add(content, Ui.listCard(a), 12);
-            Ui.Setting s = new Ui.Setting(a, "↩️", Tx.s(R.string.community_undo), v -> { undo(a, id); Toast.makeText(a, Tx.s(R.string.community_undone), Toast.LENGTH_SHORT).show(); again.run(); })
-                    .value(Tx.s(R.string.community_undo_text)).chevron(a);
-            u.addView(s.view);
-            EmuReady.Listing from = applied(a, id);
-            if (from != null) {
-                TextView t = Ui.add(content, Ui.small(a, Tx.s(R.string.community_applied_from)), 8);
-                t.setPadding(Ui.dp(a, 4), 0, Ui.dp(a, 4), 0);
-                for (EmuReady.Listing r : results) if (r.id.equals(from.id)) { from = r; break; }   // the loaded one, with its votes now
-                card(a, content, g, from, Prefs.facts(a, Prefs.driverChoice(a, id)), socIds(myDevices(a)), again);
-            }
+        EmuReady.Listing from = canUndo(a, id) ? applied(a, id) : null;
+        if (from != null) {
+            // Design B: a banner, a line and the report's own card in one box, so the applied settings read as one thing; the card's button undoes them
+            LinearLayout box = Ui.add(content, Ui.card(a), 12);
+            box.setPadding(Ui.dp(a, 14), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 10));
+            Ui.add(box, Ui.text(a, Tx.s(R.string.community_applied_banner), 15, R.color.bn_leaf, 700), 0);
+            Ui.add(box, Ui.small(a, Tx.s(R.string.community_applied_banner_text)), 4);
+            Ui.add(box, Ui.divider(a), 10, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(a, 1)));
+            for (EmuReady.Listing r : results) if (r.id.equals(from.id)) { from = r; break; }   // the loaded one, with its votes now
+            LinearLayout report = Ui.add(box, new LinearLayout(a), 10);
+            report.setOrientation(LinearLayout.VERTICAL);
+            card(a, report, g, from, Prefs.facts(a, Prefs.driverChoice(a, id)), socIds(myDevices(a)), again);
         }
 
         Ui.add(content, Ui.button(a, Tx.s(R.string.community_share), Ui.Kind.PRIMARY, v -> share(a, g, again)), 12, Ui.wrap());
@@ -642,7 +642,11 @@ final class CommunityUi {
 
         Map<String, String> myFacts = Prefs.facts(a, Prefs.driverChoice(a, id));
         List<String> mySocs = socIds(devs);
-        for (EmuReady.Listing l : Community.rank(results, myFacts, mySocs)) card(a, list, g, l, myFacts, mySocs, again);
+        for (EmuReady.Listing l : Community.rank(results, myFacts, mySocs)) {
+            LinearLayout one = Ui.add(list, Ui.card(a), 10);
+            one.setPadding(Ui.dp(a, 14), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 10));
+            card(a, one, g, l, myFacts, mySocs, again);
+        }
         if (loading) { Ui.add(list, busy(a), 12); }
         else if (results.isEmpty() && page > 0) Ui.add(list, Ui.small(a, Tx.s(scope == ALL ? R.string.community_none : scope == DEVICES ? R.string.community_none_devices : R.string.community_none_chip)), 8);
         else if (more) Ui.add(list, Ui.button(a, Tx.s(R.string.community_more), Ui.Kind.SOFT, v -> load(a, g, again)), 10, Ui.wrap());
@@ -857,17 +861,17 @@ final class CommunityUi {
         return k == 3 ? Tx.s(R.string.community_same_gpu_driver) : k == 2 ? Tx.s(R.string.community_same_gpu) : k == 1 ? Tx.s(R.string.community_same_chip) : null;
     }
 
-    private static void card(MainActivity a, LinearLayout list, Game g, EmuReady.Listing l, Map<String, String> myFacts, List<String> mySocs, Runnable again) {
+    /** One report, filled into a card the caller made (and padded): a row of the list, or the box of the applied report (page) */
+    private static void card(MainActivity a, LinearLayout card, Game g, EmuReady.Listing l, Map<String, String> myFacts, List<String> mySocs, Runnable again) {
         Community.Snapshot s = Community.of(l);
-        LinearLayout card = Ui.add(list, Ui.card(a), 10);
-        card.setPadding(Ui.dp(a, 14), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 10));
         LinearLayout head = Ui.row(a);
         card.addView(head);
         head.addView(Ui.text(a, l.performance == null ? "?" : l.performance.label, 15, R.color.bn_text, 700), Ui.weight());
         String close = closenessTag(Community.closeness(s, l.device == null ? null : l.device.socId, myFacts, mySocs));
         if (close != null) head.addView(Ui.tag(a, close, false), Ui.wrap());
         EmuReady.Listing on = applied(a, g.titleId);
-        if (on != null && on.id.equals(l.id)) {   // the report this game's settings came from: tagged wherever it shows
+        boolean mine = on != null && on.id.equals(l.id);   // the report this game's settings came from: tagged, and its button undoes them, wherever it shows
+        if (mine) {
             View gap = new View(a);
             head.addView(gap, new LinearLayout.LayoutParams(Ui.dp(a, 6), 1));
             head.addView(Ui.tag(a, Tx.s(R.string.community_applied_tag), false), Ui.wrap());
@@ -897,7 +901,12 @@ final class CommunityUi {
         row.addView(gap, new LinearLayout.LayoutParams(Ui.dp(a, 8), 1));
         row.addView(Ui.button(a, "👎 " + l.down, Boolean.FALSE.equals(l.myVote) ? Ui.Kind.TONAL : Ui.Kind.SOFT, v -> vote(a, l, false, again)), Ui.wrap());
         row.addView(Ui.spacer(a));
-        if (applicable(g.titleId, s)) row.addView(Ui.button(a, Tx.s(R.string.community_apply_short), Ui.Kind.TONAL, v -> applyReport(a, g.titleId, l, null, again)), Ui.wrap());
+        if (mine) row.addView(Ui.button(a, Tx.s(R.string.community_undo_short), Ui.Kind.PRIMARY, v -> {   // yellow, as the app's other main buttons: it is what this card is for now
+            undo(a, g.titleId);
+            Toast.makeText(a, Tx.s(R.string.community_undone), Toast.LENGTH_SHORT).show();
+            again.run();
+        }), Ui.wrap());
+        else if (applicable(g.titleId, s)) row.addView(Ui.button(a, Tx.s(R.string.community_apply_short), Ui.Kind.TONAL, v -> applyReport(a, g.titleId, l, null, again)), Ui.wrap());
         row.addView(Ui.button(a, Tx.s(R.string.community_details), Ui.Kind.QUIET, v -> details(a, g, l, again)), Ui.wrap());
         Ui.focusCard(a, card, v -> details(a, g, l, again));
     }

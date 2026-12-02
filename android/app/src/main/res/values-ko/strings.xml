@@ -1543,8 +1543,9 @@
     <string name="community_sign_in_on_site">EmuReady에서 이 앱이 지원하지 않는 단계를 요청합니다. emuready.com에서 한 번 로그인한 후 여기서 다시 시도하세요.</string>
     <string name="community_no_site_account">로그인되었지만 EmuReady에 아직 이 계정이 등록되지 않았습니다. emuready.com에서 한 번 로그인한 후 여기서 다시 시도하세요.</string>
     <string name="community_signed_in_as">%1$s(으)로 로그인됨</string>
-    <string name="community_undo">커뮤니티 설정 되돌리기</string>
-    <string name="community_undo_text">리포트를 적용하기 전의 설정으로 되돌립니다</string>
+    <string name="community_applied_banner">✅ 커뮤니티 설정 적용됨</string>
+    <string name="community_applied_banner_text">이 게임은 아래 리포트의 설정으로 실행됩니다.</string>
+    <string name="community_undo_short">되돌리기</string>
     <string name="community_undone">이전 설정으로 복원되었습니다.</string>
     <string name="community_share">내 설정 공유</string>
     <string name="community_all_phones">모든 보고서</string>
@@ -1590,7 +1591,6 @@
     <string name="community_applied">적용되었습니다. 커뮤니티 탭에서 되돌릴 수 있습니다.</string>
     <string name="community_apply_short">적용</string>
     <string name="community_applied_tag">✅ 적용됨</string>
-    <string name="community_applied_from">이 게임의 설정은 이 보고서에서 가져왔습니다:</string>
     <string name="community_ram_saver">RAM 절약</string>
     <string name="community_ram_saver_strong">강함</string>
     <string name="community_pick_phone">내 기기</string>

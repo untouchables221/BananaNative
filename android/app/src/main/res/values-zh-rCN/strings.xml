@@ -1543,8 +1543,9 @@
     <string name="community_sign_in_on_site">EmuReady 需要此应用无法完成的步骤。请先在 emuready.com 登录一次，然后再在此重试。</string>
     <string name="community_no_site_account">已登录，但 EmuReady 尚不认识此账号。请先在 emuready.com 登录一次，然后再在此重试。</string>
     <string name="community_signed_in_as">已登录为 %1$s</string>
-    <string name="community_undo">撤销社区设置</string>
-    <string name="community_undo_text">恢复到应用报告之前的设置</string>
+    <string name="community_applied_banner">✅ 已应用社区设置</string>
+    <string name="community_applied_banner_text">此游戏使用下方报告的设置。</string>
+    <string name="community_undo_short">撤销</string>
     <string name="community_undone">已恢复你之前的设置。</string>
     <string name="community_share">分享你的配置</string>
     <string name="community_all_phones">全部报告</string>
@@ -1590,7 +1591,6 @@
     <string name="community_applied">已应用。可在社区标签页中撤销。</string>
     <string name="community_apply_short">应用</string>
     <string name="community_applied_tag">✅ 已应用</string>
-    <string name="community_applied_from">此游戏的设置来自这份报告：</string>
     <string name="community_ram_saver">RAM 节省</string>
     <string name="community_ram_saver_strong">强</string>
     <string name="community_pick_phone">你的设备</string>

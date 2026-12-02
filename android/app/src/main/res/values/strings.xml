@@ -1639,8 +1639,9 @@
     <string name="community_sign_in_on_site">EmuReady asks for a step this app does not do. Sign in once on emuready.com, then try again here.</string>
     <string name="community_no_site_account">Signed in, but EmuReady does not know this account yet. Sign in once on emuready.com, then try again here.</string>
     <string name="community_signed_in_as">Signed in as %1$s</string>
-    <string name="community_undo">Undo community settings</string>
-    <string name="community_undo_text">Puts back the settings you had before you applied a report</string>
+    <string name="community_applied_banner">✅ Community settings applied</string>
+    <string name="community_applied_banner_text">This game runs with the settings of the report below.</string>
+    <string name="community_undo_short">Undo</string>
     <string name="community_undone">Your earlier settings are back.</string>
     <string name="community_share">Share your setup</string>
     <string name="community_all_phones">All reports</string>
@@ -1686,7 +1687,6 @@
     <string name="community_applied">Applied. Undo is on the Community tab.</string>
     <string name="community_apply_short">Apply</string>
     <string name="community_applied_tag">✅ Applied</string>
-    <string name="community_applied_from">This game\'s settings come from this report:</string>
     <string name="community_ram_saver">RAM saver</string>
     <string name="community_ram_saver_strong">Strong</string>
     <string name="community_pick_phone">Your devices</string>

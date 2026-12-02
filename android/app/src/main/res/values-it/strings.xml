@@ -1565,8 +1565,9 @@
     <string name="community_sign_in_on_site">EmuReady richiede un passaggio che questa app non esegue. Accedi una volta su emuready.com, poi riprova qui.</string>
     <string name="community_no_site_account">Accesso effettuato, ma EmuReady non conosce ancora questo account. Accedi una volta su emuready.com, poi riprova qui.</string>
     <string name="community_signed_in_as">Accesso come %1$s</string>
-    <string name="community_undo">Annulla impostazioni comunità</string>
-    <string name="community_undo_text">Ripristina le impostazioni che avevi prima di applicare una segnalazione</string>
+    <string name="community_applied_banner">✅ Impostazioni comunità applicate</string>
+    <string name="community_applied_banner_text">Questo gioco usa le impostazioni della segnalazione qui sotto.</string>
+    <string name="community_undo_short">Annulla</string>
     <string name="community_undone">Le impostazioni precedenti sono tornate.</string>
     <string name="community_share">Condividi setup</string>
     <string name="community_all_phones">Tutti i rapporti</string>
@@ -1612,7 +1613,6 @@
     <string name="community_applied">Applicato. Annulla è nella scheda Comunità.</string>
     <string name="community_apply_short">Applica</string>
     <string name="community_applied_tag">✅ Applicato</string>
-    <string name="community_applied_from">Le impostazioni di questo gioco vengono da questo report:</string>
     <string name="community_ram_saver">Risparmio RAM</string>
     <string name="community_ram_saver_strong">Forte</string>
     <string name="community_pick_phone">I tuoi dispositivi</string>
