@@ -1140,6 +1140,17 @@ final class CommunityUi {
         }
         EditText fps = Ui.add(box, field(a, Tx.s(R.string.community_avg_fps), InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL), 10);
         EditText ver = Ui.add(box, field(a, Tx.s(R.string.community_game_version), InputType.TYPE_CLASS_TEXT), 6);
+        TextView verLine = Ui.add(box, Ui.small(a, ""), 6);
+        verLine.setVisibility(View.GONE);
+        // The game's own display version (its control data, as the game page shows it, for the edition that plays): taken as is; typed only when the game has none.
+        // GameMeta.load can call back twice (the kept details, then the ones read now): each sets the same field
+        GameMeta.load(a, g, m -> {
+            if (m.version == null || m.version.trim().isEmpty() || !d.isShowing()) return;
+            ver.setText(m.version.trim());
+            ver.setVisibility(View.GONE);
+            verLine.setText(Tx.s(R.string.community_game_version_from, m.version.trim()));
+            verLine.setVisibility(View.VISIBLE);
+        });
         EditText notes = Ui.add(box, field(a, Tx.s(R.string.community_notes), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES), 6);
         notes.setMinLines(3);
         TextView msg = Ui.add(box, Ui.status(a, "", R.color.bn_danger), 6);

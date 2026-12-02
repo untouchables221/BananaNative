@@ -1604,6 +1604,7 @@
     <string name="community_rating">运行表现如何？</string>
     <string name="community_avg_fps">平均 fps（可选）</string>
     <string name="community_game_version">游戏版本（可选）</string>
+    <string name="community_game_version_from">游戏版本：%1$s，读取自游戏文件。</string>
     <string name="community_notes">备注（可选）：游玩进度、优点或问题</string>
     <string name="community_pick_rating">请选择运行表现。</string>
     <string name="community_review_note">新报告需经 EmuReady 版主审核后才会显示。</string>

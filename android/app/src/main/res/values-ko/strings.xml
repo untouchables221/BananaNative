@@ -1604,6 +1604,7 @@
     <string name="community_rating">실행 상태는 어떤가요?</string>
     <string name="community_avg_fps">평균 fps (선택)</string>
     <string name="community_game_version">게임 버전 (선택)</string>
+    <string name="community_game_version_from">게임 버전: %1$s (게임 파일에서 읽음)</string>
     <string name="community_notes">메모 (선택): 플레이한 구간, 좋았던 점 또는 문제점</string>
     <string name="community_pick_rating">실행 상태를 선택하세요.</string>
     <string name="community_review_note">새 리포트는 표시되기 전에 EmuReady 관리자가 검토합니다.</string>

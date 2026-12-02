@@ -1637,6 +1637,7 @@
     <string name="community_rating">Як працює гра?</string>
     <string name="community_avg_fps">Середній fps (необов\'язково)</string>
     <string name="community_game_version">Версія гри (необов\'язково)</string>
+    <string name="community_game_version_from">Версія гри: %1$s, з файлів самої гри.</string>
     <string name="community_notes">Примітки (необов\'язково): де грали, що було добре чи погано</string>
     <string name="community_pick_rating">Виберіть, як працює гра.</string>
     <string name="community_review_note">Модератори EmuReady перевіряють нові звіти перед публікацією.</string>

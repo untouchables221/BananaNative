@@ -88,6 +88,12 @@ class CommunitySource(unittest.TestCase):
         self.assertIn('community_undo_short), Ui.Kind.PRIMARY', card, 'its Undo is the yellow primary button')
         self.assertIn('undo(a,', card)
 
+    def test_share_game_version(self):
+        # the game version a report carries is the game's own (its control data, the edition that plays), typed only when the game has none
+        form = re.search(r'private static void shareForm\(.*?\n    }\n', self.ui, re.S).group(0)
+        self.assertIn('GameMeta.loadControl(new File(g.gameDir), Edition.control(a, g)', form)
+        self.assertIn('community_game_version_from', form)
+
     def test_settings_vocabulary(self):
         self.assertIn('new ArrayList<>(Recommend.SETTINGS)', self.comm)
         self.assertIn('l.remove(Recommend.DRIVER)', self.comm)

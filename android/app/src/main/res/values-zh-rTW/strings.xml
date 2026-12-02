@@ -1604,6 +1604,7 @@
     <string name="community_rating">執行表現如何？</string>
     <string name="community_avg_fps">平均 fps（選填）</string>
     <string name="community_game_version">遊戲版本（選填）</string>
+    <string name="community_game_version_from">遊戲版本：%1$s，讀取自遊戲檔案。</string>
     <string name="community_notes">備註（選填）：遊玩進度、優點或問題</string>
     <string name="community_pick_rating">請選擇執行表現。</string>
     <string name="community_review_note">新回報需經 EmuReady 版主審核後才會顯示。</string>

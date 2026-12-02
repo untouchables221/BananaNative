@@ -1615,6 +1615,7 @@
     <string name="community_rating">Nasıl çalışıyor?</string>
     <string name="community_avg_fps">Ortalama fps (isteğe bağlı)</string>
     <string name="community_game_version">Oyun sürümü (isteğe bağlı)</string>
+    <string name="community_game_version_from">Oyun sürümü: %1$s, oyunun kendi dosyalarından.</string>
     <string name="community_notes">Notlar (isteğe bağlı): nerede oynadığınız, iyi veya kötü olanlar</string>
     <string name="community_pick_rating">Nasıl çalıştığını seçin.</string>
     <string name="community_review_note">EmuReady moderatörleri yeni raporları gösterilmeden önce kontrol eder.</string>

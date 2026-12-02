@@ -1700,6 +1700,7 @@
     <string name="community_rating">How does it run?</string>
     <string name="community_avg_fps">Average fps (optional)</string>
     <string name="community_game_version">Game version (optional)</string>
+    <string name="community_game_version_from">Game version: %1$s, from the game\'s own files.</string>
     <string name="community_notes">Notes (optional): where you played, what was good or bad</string>
     <string name="community_pick_rating">Pick how it runs.</string>
     <string name="community_review_note">EmuReady\'s moderators check new reports before they show.</string>

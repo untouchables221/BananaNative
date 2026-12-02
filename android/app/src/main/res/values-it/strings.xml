@@ -1626,6 +1626,7 @@
     <string name="community_rating">Come gira?</string>
     <string name="community_avg_fps">fps medi (opzionale)</string>
     <string name="community_game_version">Versione del gioco (opzionale)</string>
+    <string name="community_game_version_from">Versione del gioco: %1$s, dai file del gioco.</string>
     <string name="community_notes">Note (opzionale): dove hai giocato, cosa andava bene o male</string>
     <string name="community_pick_rating">Scegli come gira.</string>
     <string name="community_review_note">I moderatori di EmuReady controllano le nuove segnalazioni prima di mostrarle.</string>

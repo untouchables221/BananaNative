@@ -1626,6 +1626,7 @@
     <string name="community_rating">Comment tourne-t-il ?</string>
     <string name="community_avg_fps">fps moyens (facultatif)</string>
     <string name="community_game_version">Version du jeu (facultatif)</string>
+    <string name="community_game_version_from">Version du jeu : %1$s, d\'après les fichiers du jeu.</string>
     <string name="community_notes">Notes (facultatif) : où vous avez joué, ce qui allait ou non</string>
     <string name="community_pick_rating">Choisissez comment il tourne.</string>
     <string name="community_review_note">Les modérateurs d\'EmuReady vérifient les nouveaux rapports avant leur affichage.</string>
