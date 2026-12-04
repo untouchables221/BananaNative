@@ -14,13 +14,18 @@
 
 // The host ABI the rows were checked against: when DMSH_VK_ABI moves, the table is not used (vka_abi_compat_of) until its rows are checked again against the new
 // headers and this line is raised (the unit test t_android_shlib fails meanwhile)
-#define VKA_ABI_COMPAT_FOR "f0d3360606c1"
+#define VKA_ABI_COMPAT_FOR "2c93a1aa7f37"
 // The rows' ABIs, space-separated, in the table's order: what the launcher reads (build.gradle NX_DMSH_VK_ABI_COMPAT, ShaderLibs.playable)
-#define DMSH_VK_ABI_COMPAT "7fc4672fdb74 2059ca1e9d54 4fbeb79f5ab7 228b73bd10f6 674db0a4ff79"
+#define DMSH_VK_ABI_COMPAT "f0d3360606c1 7fc4672fdb74 2059ca1e9d54 4fbeb79f5ab7 228b73bd10f6 674db0a4ff79"
 
 typedef struct { const char *abi; unsigned differs; } vka_abi_compat_row;
 static const vka_abi_compat_row vka_abi_compat[] = {
-    // The previous entry format left first_store_count zero. Its compute modules keep the original stores.
+    // Before the RECTANGLE coordinate scales (dmsh_abi_vk.h DMSH_VK_SUPPORT_RECT_OFF): the headers differ only in that offset. An older library's modules do not
+    // read support_buffer past 1392, so the scale table this host writes there is unread and RECTANGLE textures are sampled as before (unnormalized texel
+    // coordinates read as normalized: the fix needs the rebuilt library); every other convention is this host's, the first-store flag in word 0 included
+    {"f0d3360606c1", 0},
+    // Before the first-store records and the RECTANGLE scales: the entry format left first_store_count zero, so its compute modules keep the original stores, and
+    // its modules read no RECTANGLE scale (as the row above)
     {"7fc4672fdb74", 0},
     // Older bindings never set the type-2 raw sampler flag. Their words keep the previous interpretation.
     {"2059ca1e9d54", 0},
