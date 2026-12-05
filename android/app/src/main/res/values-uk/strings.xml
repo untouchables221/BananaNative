@@ -1599,7 +1599,7 @@
     <string name="community_which_game">Яка гра на EmuReady — це %1$s?</string>
     <string name="community_none_of_these">Жодна з цих</string>
     <string name="community_not_on_site_title">Ще немає на EmuReady</string>
-    <string name="community_not_on_site_text">На EmuReady ще немає гри Nintendo Switch 2 під назвою %1$s. Спочатку гру додають на сайті, а вже потім звіти про неї можна надсилати звідси.</string>
+    <string name="community_not_on_site_text">На EmuReady ще немає гри Nintendo Switch під назвою %1$s. Спочатку гру додають на сайті, а вже потім звіти про неї можна надсилати звідси.</string>
     <string name="community_add_game">Додати на emuready.com</string>
     <string name="community_same_gpu_driver">Той самий GPU і драйвер</string>
     <string name="community_same_gpu">Той самий GPU</string>

@@ -144,7 +144,10 @@ public final class EmuReadyJvmTest {
         List<EmuReady.Scale> sc = EmuReady.scales(EmuReady.unwrap(new EmuReady.Response(200, file("scales.json"), null)));
         yes(sc.size() >= 5, "the scale");
         for (int k = 1; k < sc.size(); k++) yes(sc.get(k - 1).rank <= sc.get(k).rank, "best first");
-        yes(EmuReady.systemId(EmuReady.unwrap(new EmuReady.Response(200, file("systems.json"), null)), EmuReady.SYSTEM) != null, "Switch 2 is a system");
+        List<String[]> sys = EmuReady.systems(EmuReady.unwrap(new EmuReady.Response(200, file("systems.json"), null)));
+        eq(2, sys.size(), "both Switch systems");
+        eq("Nintendo Switch 2", sys.get(0)[1], "Switch 2 searched first");
+        eq("Nintendo Switch", sys.get(1)[1], "then Switch 1 (the Switch 1 games, and the name a Switch 2 Edition may be listed under)");
         List<EmuReady.FieldDef> nx = EmuReady.fieldDefs(EmuReady.unwrap(new EmuReady.Response(200, file("nx-fields.json"), null)));
         eq(5, nx.size(), "NX's fields");
 
@@ -196,6 +199,19 @@ public final class EmuReadyJvmTest {
         eq("AYN Odin 3 Max", flat.name(), "the search's flat brandName");
         eq("Snapdragon 8 Elite", flat.soc, "the search's flat socName");
         eq(null, flat.socId, "the search gives no SoC ID (devices.byId does)");
+        r.answer(200, "{\"result\":{\"data\":{\"json\":{\"games\":[{\"id\":\"g2\",\"title\":\"Game\"},{\"id\":\"same\",\"title\":\"Game\"}]}}}}");
+        r.answer(200, "{\"result\":{\"data\":{\"json\":{\"games\":[{\"id\":\"g1\",\"title\":\"Game\"},{\"id\":\"same\",\"title\":\"Game\"}]}}}}");
+        int at = r.sent.size();
+        List<EmuReady.GameRef> found = api.findGames(Arrays.asList(new String[] {"S2", "Nintendo Switch 2"}, new String[] {"S1", "Nintendo Switch"}), "Game");
+        eq(2, r.sent.size() - at, "one search a system");
+        yes(java.net.URLDecoder.decode(r.sent.get(at).url, StandardCharsets.UTF_8).contains("\"systemId\":\"S2\""), "Switch 2 first");
+        yes(java.net.URLDecoder.decode(r.sent.get(at + 1).url, StandardCharsets.UTF_8).contains("\"systemId\":\"S1\""), "then Switch 1");
+        eq(3, found.size(), "a game both searches give is listed once");
+        eq("Nintendo Switch 2", found.get(0).system, "each game names its system");
+        eq("Nintendo Switch", found.get(2).system, "a Switch 1 game");
+        r.answer(200, "{\"result\":{\"data\":{\"json\":{\"games\":[]}}}}");
+        api.findGames(Collections.emptyList(), "Game");
+        yes(!java.net.URLDecoder.decode(r.last().url, StandardCharsets.UTF_8).contains("systemId"), "a site without either system: one search over every system");
         r.answer(200, "{\"result\":{\"data\":{\"json\":{\"id\":\"v\",\"value\":false}}}}");
         eq(Boolean.FALSE, api.vote("L", false), "a vote");
         eq("POST", r.last().method, "votes are POSTed");
@@ -411,11 +427,11 @@ public final class EmuReadyJvmTest {
         o.decouple = true;
         List<String> dropped = new ArrayList<>();
         Map<String, String> use = Community.usable(m("window", "1280x720", "render_pct", "50", "gfx_quality", "quality", "scene_res", "low", "screen_scale", "device",
-                "aspect_ratio", "21:9", "decouple", "off", "keep_gpu_up", "on", "gpu_timing", "segment", "instanced_draws", "on", "classic_render_passes", "off",
+                "aspect_ratio", "21:9", "decouple", "off", "keep_gpu", "on", "gpu_timing", "segment", "instanced_draws", "on", "classic_render_passes", "off",
                 "fast_fp16", "on", "background_pipelines", "off", "shaders_while_playing", "off", "use_fast_cores", "on",
                 "frame_generation", "3x", "cheats", "on", "mods", "on"), o, dropped);
         eq(m("window", "1280x720", "render_pct", "50", "gfx_quality", "quality", "scene_res", "low", "screen_scale", "device", "aspect_ratio", "21:9",
-                "decouple", "off", "keep_gpu_up", "on", "gpu_timing", "segment", "instanced_draws", "on", "classic_render_passes", "off", "fast_fp16", "on",
+                "decouple", "off", "keep_gpu", "on", "gpu_timing", "segment", "instanced_draws", "on", "classic_render_passes", "off", "fast_fp16", "on",
                 "background_pipelines", "off", "use_fast_cores", "on"), use, "every page row this game has, in the page's order");
         eq(Collections.singletonList("shaders_while_playing=off"), dropped, "a row this game does not have (no shader layer)");
         eq(m("frame_generation", "3x", "cheats", "on", "mods", "on"), Community.info(m("mods", "on", "frame_generation", "3x", "cheats", "on", "upscaler", "fsr1")),
@@ -424,10 +440,10 @@ public final class EmuReadyJvmTest {
         Community.Offer none = new Community.Offer(Collections.emptySet(), false, false, false, false, false, false, Collections.emptySet());
         dropped.clear();
         Map<String, String> u2 = Community.usable(m("window", "1280x720", "render_pct", "50", "gfx_quality", "quality", "scene_res", "low", "screen_scale", "device",
-                "aspect_ratio", "21:9", "decouple", "off", "gpu_timing", "fastest", "keep_gpu_up", "maybe"), none, dropped);
+                "aspect_ratio", "21:9", "decouple", "off", "gpu_timing", "fastest", "keep_gpu", "maybe"), none, dropped);
         eq(m(), u2, "a game without those rows takes none of them");
         eq(Arrays.asList("window=1280x720", "render_pct=50", "gfx_quality=quality", "scene_res=low", "screen_scale=device", "aspect_ratio=21:9", "decouple=off",
-                "keep_gpu_up=maybe", "gpu_timing=fastest"), dropped, "and says so; a value no row has is dropped too");
+                "keep_gpu=maybe", "gpu_timing=fastest"), dropped, "and says so; a value no row has is dropped too");
 
         Community.Snapshot s = snap(m("option.DM_A", "on", "option.DM_B", "off", "fast_fp16", "on"));
         List<EmuReady.FieldDef> defs = Arrays.asList(new EmuReady.FieldDef("g", "game_options", "Game options", "TEXTAREA", Collections.emptyList()),

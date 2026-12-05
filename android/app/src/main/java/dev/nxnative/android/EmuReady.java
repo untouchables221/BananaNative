@@ -29,8 +29,11 @@ final class EmuReady {
     static final String HOST = "www.emuready.com";
     /** The site's entries for this app, preferred first */
     static final List<String> ENTRY_NAMES = Collections.unmodifiableList(Arrays.asList("Banana Native", "NX"));
-    /** The site's system for the games this app plays */
-    static final String SYSTEM = "Nintendo Switch 2";
+    /**
+     * The site's systems for the games this app plays, searched in this order: Switch 2 games and Switch 1 games (a Switch 2 Edition keeps its Switch 1 title ID,
+     * so the title ID cannot say which system a game is on; the site record's title ID decides, CommunityUi.match)
+     */
+    static final List<String> SYSTEMS = Collections.unmodifiableList(Arrays.asList("Nintendo Switch 2", "Nintendo Switch"));
     static final String USER_AGENT = "BananaNative-community";
     static final int PAGE = 20;
 
@@ -154,6 +157,8 @@ final class EmuReady {
     static final class GameRef {
         final String id, title;
         final Map<String, Object> metadata;
+        /** The site system the game was found under (findGames), null when not known */
+        String system;
         GameRef(String id, String title, Map<String, Object> metadata) { this.id = id; this.title = title; this.metadata = metadata == null ? Collections.emptyMap() : metadata; }
         /** A Switch title ID the site keeps for the game (its metadata, under a key with "titleid" in its name), upper case; null when none */
         String titleId() {
@@ -347,10 +352,28 @@ final class EmuReady {
 
     Entry entry() throws IOException { return ourEntry(entries(query("emulators.get", map("limit", 100), false))); }
 
-    String systemId() throws IOException { return systemId(query("general.systems", null, false), SYSTEM); }
+    /** The site's SYSTEMS it has, in SYSTEMS' order: {id, name} each */
+    static List<String[]> systems(Object data) {
+        List<String[]> out = new ArrayList<>();
+        for (String n : SYSTEMS) { String id = systemId(data, n); if (id != null) out.add(new String[] {id, n}); }
+        return out;
+    }
 
-    List<GameRef> findGames(String systemId, String search) throws IOException {
-        return games(query("games.get", map("search", search.length() > 100 ? search.substring(0, 100) : search, "systemId", systemId, "limit", 20), false));
+    List<String[]> systems() throws IOException { return systems(query("general.systems", null, false)); }
+
+    /** The games of that name in each of these systems (systems(): {id, name}), each once, their system named; every system's when the site has none of SYSTEMS */
+    List<GameRef> findGames(List<String[]> systems, String search) throws IOException {
+        String s = search.length() > 100 ? search.substring(0, 100) : search;
+        List<GameRef> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String[] sys : systems.isEmpty() ? Collections.singletonList(new String[] {null, null}) : systems) {
+            for (GameRef g : games(query("games.get", map("search", s, "systemId", sys[0], "limit", 20), false))) {
+                if (!seen.add(g.id)) continue;
+                g.system = sys[1];
+                out.add(g);
+            }
+        }
+        return out;
     }
 
     /** One page (from 1) of the entry's approved reports of a game, only of these devices or these SoCs when given (null or empty: all); with the account's votes when signed in */

@@ -71,7 +71,7 @@ final class CommunityUi {
     private static boolean loading;
     private static String error;
     private static EmuReady.Entry entry;
-    private static String systemId;
+    private static List<String[]> systems;   // the site's Switch systems (EmuReady.systems), found once
     private static List<EmuReady.GameRef> choices;   // several games of that name on the site: the player picks one
     private static boolean notOnSite;
     private static final List<EmuReady.Listing> results = new ArrayList<>();
@@ -282,7 +282,6 @@ final class CommunityUi {
         List<String> as = GameSettings.aspects(p);
         if (!as.isEmpty()) { String a = Prefs.aspect(c, titleId); out.put(Community.ASPECT, a != null && as.contains(a) ? a : Community.ASPECT_SHIPPED); }
         if (Prefs.fullSpeed(titleId)) out.put(Community.DECOUPLE, onOff(Prefs.decouple(c, titleId)));
-        out.put(Community.KEEP_GPU_UP, onOff(Prefs.keepGpuUp(c, titleId)));
         String ts = Prefs.gpuTs(c, titleId);
         out.put(Community.GPU_TIMING, ts != null ? ts : p == null ? "submission" : p.gpuTs);
         out.put(Community.INSTANCED, onOff(Prefs.instancedDraws(c, titleId)));
@@ -291,7 +290,7 @@ final class CommunityUi {
         out.put(Community.PSO_ASYNC, onOff(Prefs.psoAsync(c, titleId)));
         if (ShaderLibs.layerCovers(titleId, null)) out.put(Community.LAYER_BUILD, onOff(Prefs.layerBuild(c, titleId)));
         out.put(Community.FAST_CORES, onOff(Prefs.pinThreads(c, titleId)));
-        out.put(Community.FRAME_GEN, !Lsfg.on(c) ? "off" : Lsfg.target(c) > 0 ? "target_" + Lsfg.target(c) : Lsfg.multiplier(c) + "x");
+        out.put(Community.FRAME_GEN, !Lsfg.on(c, titleId) ? "off" : Lsfg.target(c, titleId) > 0 ? "target_" + Lsfg.target(c, titleId) : Lsfg.multiplier(c, titleId) + "x");   // this game's own, else Settings'
         if (Prefs.cheatsGame(titleId)) out.put(Community.CHEATS, onOff(Prefs.cheats(c, titleId)));
         if (p != null && p.mods) out.put(Community.MODS, onOff(!ModsUi.overlay(c, titleId).isEmpty()));
         return out;
@@ -333,7 +332,7 @@ final class CommunityUi {
             case Community.SCREEN_SCALE: return Tx.s(R.string.common_screen_scaling);
             case Community.ASPECT: return Tx.s(R.string.game_aspect_ratio);
             case Community.DECOUPLE: return Tx.s(R.string.game_full_game_speed);
-            case Community.KEEP_GPU_UP: return Tx.s(R.string.game_keep_gpu_clock_up);
+            case Recommend.KEEP_GPU: return Tx.s(R.string.game_keep_gpu_clock_up);   // the row's own words (Recommend.label is the log's English)
             case Community.GPU_TIMING: return Tx.s(R.string.game_gpu_timing);
             case Community.INSTANCED: return Tx.s(R.string.game_instanced_draws);
             case Community.CLASSIC_RP: return Tx.s(R.string.game_classic_render_passes);
@@ -411,7 +410,6 @@ final class CommunityUi {
             case Community.SCREEN_SCALE: return Collections.singletonList("screen_scale");
             case Community.ASPECT: return Collections.singletonList("aspect");
             case Community.DECOUPLE: return Collections.singletonList("decouple");
-            case Community.KEEP_GPU_UP: return Collections.singletonList("vk_adpf_span_any");
             case Community.GPU_TIMING: return Collections.singletonList("gpu_ts");
             case Community.INSTANCED: return Collections.singletonList("vk_instance");
             case Community.CLASSIC_RP: return Collections.singletonList("vk_classic_rp");
@@ -497,7 +495,7 @@ final class CommunityUi {
             case Community.SCREEN_SCALE: GameUpscaler.screen(c, titleId, Recommend.index(DlssTune.SCREEN_KEYS, v)); break;
             case Community.ASPECT: Prefs.aspect(c, titleId, v.equals(Community.ASPECT_SHIPPED) ? null : v); break;
             case Community.DECOUPLE: Prefs.decouple(c, titleId, Recommend.bool(v, true)); break;
-            case Community.KEEP_GPU_UP: Prefs.keepGpuUp(c, titleId, Recommend.bool(v, false)); break;
+            case Recommend.KEEP_GPU: Prefs.keepGpuUp(c, titleId, Recommend.bool(v, false)); break;
             case Community.GPU_TIMING: Prefs.gpuTs(c, titleId, v); break;
             case Community.INSTANCED: Prefs.instancedDraws(c, titleId, Recommend.bool(v, false)); break;
             case Community.CLASSIC_RP: Prefs.classicPasses(c, titleId, Recommend.bool(v, false)); break;
@@ -672,8 +670,8 @@ final class CommunityUi {
             if (entry == null) throw new IOException(Tx.s(R.string.community_no_entry));
             String[] sg = siteGame(a, id);
             if (sg == null) {
-                if (systemId == null) systemId = api.systemId();
-                List<EmuReady.GameRef> found = api.findGames(systemId, g.name);
+                if (systems == null) systems = api.systems();
+                List<EmuReady.GameRef> found = api.findGames(systems, g.name);
                 EmuReady.GameRef m = match(found, id, g.name);
                 if (m == null) return found;   // the page asks
                 siteGame(a, id, m);
@@ -700,6 +698,7 @@ final class CommunityUi {
         LinearLayout card = Ui.add(list, Ui.listCard(a), 8);
         for (EmuReady.GameRef r : choices) {
             Ui.Setting s = new Ui.Setting(a, "🎮", r.title == null ? r.id : r.title, v -> { siteGame(a, g.titleId, r); restart(); again.run(); }).chevron(a);
+            if (r.system != null) s.value(r.system);   // the same name on Switch 1 and Switch 2: the system tells them apart
             card.addView(s.view);
         }
         Ui.add(list, Ui.button(a, Tx.s(R.string.community_none_of_these), Ui.Kind.QUIET, v -> { choices = null; notOnSite = true; again.run(); }), 8, Ui.wrap());
@@ -1094,8 +1093,8 @@ final class CommunityUi {
             if (entry == null) entry = api.entry();
             if (entry == null) throw new IOException(Tx.s(R.string.community_no_entry));
             if (siteGame(a, titleId) == null) {
-                if (systemId == null) systemId = api.systemId();
-                EmuReady.GameRef m = match(api.findGames(systemId, g.name), titleId, g.name);
+                if (systems == null) systems = api.systems();
+                EmuReady.GameRef m = match(api.findGames(systems, g.name), titleId, g.name);
                 if (m == null) throw new IOException(Tx.s(R.string.community_share_needs_game));
                 siteGame(a, titleId, m);
             }

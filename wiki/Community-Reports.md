@@ -21,7 +21,7 @@ Until EmuReady has an entry for Banana Native, the tab shows reports filed under
 
 **Details** lists what applying the report would change on your game (your value, then theirs). It also lists what your game or app version cannot take. **Apply these settings** makes them this game's own settings, as if you had changed them yourself on the [Performance](Settings-Performance) and [Game](Settings-Game) tabs. That covers the game page's rows: resolution and window, 3D scene, upscaler and screen scaling, aspect ratio, frame rate cap and the other speed rows, the game's own options, and the Advanced switches such as RAM saver and GPU timing.
 
-A report also says whether the player used frame generation, cheats or mods. Apply leaves those as they are: frame generation is set for every game at once under Settings, and cheats and mods are your own files.
+A report also says whether the player used frame generation, cheats or mods. Apply leaves those as they are: frame generation depends on your own screen and your own `Lossless.dll`, and cheats and mods are your own files.
 
 - **Undo community settings** (on the Community tab) puts back the values you had before. The report you applied shows under it, and its card carries an **✅ Applied** tag in the list too, until you undo.
 - A report's card has its own **Apply** button, so you don't have to open Details. It applies the same settings Details would.
@@ -40,7 +40,7 @@ You need an EmuReady account to vote and to share.
 
 ## If something goes wrong
 
-- **"Not on EmuReady yet":** the site has no Nintendo Switch 2 game of that name. **Add it on emuready.com** opens the site, where a game can be added. Once it is there, reports can be shared from the app.
+- **"Not on EmuReady yet":** the site has no Nintendo Switch 2 or Nintendo Switch game of that name. **Add it on emuready.com** opens the site, where a game can be added. Once it is there, reports can be shared from the app.
 - **"EmuReady does not know this account yet":** sign in once on emuready.com in your browser, then try again in the app.
 - **"EmuReady asks for a step this app does not do":** finish signing in on emuready.com (for example, setting a new password), then try again in the app.
 - **"No reports"** under My devices or My device's chip: try **All reports**.

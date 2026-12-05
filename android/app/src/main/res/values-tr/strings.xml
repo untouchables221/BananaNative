@@ -1577,7 +1577,7 @@
     <string name="community_which_game">EmuReady\'deki hangi oyun %1$s?</string>
     <string name="community_none_of_these">Hiçbiri</string>
     <string name="community_not_on_site_title">Henüz EmuReady\'de değil</string>
-    <string name="community_not_on_site_text">EmuReady\'de henüz %1$s adlı bir Nintendo Switch 2 oyunu yok. Oyun sitede eklenir, ardından raporları buradan paylaşılabilir.</string>
+    <string name="community_not_on_site_text">EmuReady\'de henüz %1$s adlı bir Nintendo Switch oyunu yok. Oyun sitede eklenir, ardından raporları buradan paylaşılabilir.</string>
     <string name="community_add_game">emuready.com\'da ekle</string>
     <string name="community_same_gpu_driver">Aynı GPU ve sürücü</string>
     <string name="community_same_gpu">Aynı GPU</string>

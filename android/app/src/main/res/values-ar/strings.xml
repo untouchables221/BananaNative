@@ -1621,7 +1621,7 @@
     <string name="community_which_game">أي لعبة على EmuReady هي %1$s؟</string>
     <string name="community_none_of_these">لا شيء مما سبق</string>
     <string name="community_not_on_site_title">ليست على EmuReady بعد</string>
-    <string name="community_not_on_site_text">لا توجد لعبة Nintendo Switch 2 باسم %1$s على EmuReady بعد. تُضاف اللعبة على الموقع أولاً، وبعدها يمكن مشاركة تقاريرها من هنا.</string>
+    <string name="community_not_on_site_text">لا توجد لعبة Nintendo Switch باسم %1$s على EmuReady بعد. تُضاف اللعبة على الموقع أولاً، وبعدها يمكن مشاركة تقاريرها من هنا.</string>
     <string name="community_add_game">أضفها على emuready.com</string>
     <string name="community_same_gpu_driver">نفس GPU والتعريف</string>
     <string name="community_same_gpu">نفس GPU</string>

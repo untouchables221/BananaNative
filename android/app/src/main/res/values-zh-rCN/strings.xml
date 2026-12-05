@@ -1566,7 +1566,7 @@
     <string name="community_which_game">EmuReady 上的哪款游戏是 %1$s？</string>
     <string name="community_none_of_these">以上都不是</string>
     <string name="community_not_on_site_title">尚未收录于 EmuReady</string>
-    <string name="community_not_on_site_text">EmuReady 上还没有名为 %1$s 的 Nintendo Switch 2 游戏。需先在网站上添加游戏，之后即可从这里分享报告。</string>
+    <string name="community_not_on_site_text">EmuReady 上还没有名为 %1$s 的 Nintendo Switch 游戏。需先在网站上添加游戏，之后即可从这里分享报告。</string>
     <string name="community_add_game">在 emuready.com 上添加</string>
     <string name="community_same_gpu_driver">相同 GPU 和驱动</string>
     <string name="community_same_gpu">相同 GPU</string>

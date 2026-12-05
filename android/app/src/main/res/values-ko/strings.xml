@@ -1566,7 +1566,7 @@
     <string name="community_which_game">EmuReady에서 %1$s에 해당하는 게임은 무엇인가요?</string>
     <string name="community_none_of_these">해당 없음</string>
     <string name="community_not_on_site_title">아직 EmuReady에 없음</string>
-    <string name="community_not_on_site_text">EmuReady에 %1$s이라는 Nintendo Switch 2 게임이 아직 없습니다. 사이트에서 게임을 먼저 추가해야 여기서 리포트를 공유할 수 있습니다.</string>
+    <string name="community_not_on_site_text">EmuReady에 %1$s이라는 Nintendo Switch 게임이 아직 없습니다. 사이트에서 게임을 먼저 추가해야 여기서 리포트를 공유할 수 있습니다.</string>
     <string name="community_add_game">emuready.com에 추가</string>
     <string name="community_same_gpu_driver">동일 GPU 및 드라이버</string>
     <string name="community_same_gpu">동일 GPU</string>

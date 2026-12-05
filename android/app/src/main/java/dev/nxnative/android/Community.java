@@ -36,15 +36,15 @@ final class Community {
 
     /** The game page's settings beyond the recommend rows, each by the name of its EmuReady field */
     static final String WINDOW = "window", RENDER_PCT = "render_pct", GFX_QUALITY = "gfx_quality", SCENE = "scene_res", SCREEN_SCALE = "screen_scale", ASPECT = "aspect_ratio",
-            DECOUPLE = "decouple", KEEP_GPU_UP = "keep_gpu_up", GPU_TIMING = "gpu_timing", INSTANCED = "instanced_draws", CLASSIC_RP = "classic_render_passes", FP16 = "fast_fp16",
+            DECOUPLE = "decouple", GPU_TIMING = "gpu_timing", INSTANCED = "instanced_draws", CLASSIC_RP = "classic_render_passes", FP16 = "fast_fp16",
             PSO_ASYNC = "background_pipelines", LAYER_BUILD = "shaders_while_playing", FAST_CORES = "use_fast_cores";
-    /** Settings a report shows but Apply never takes: frame generation is set for every game at once (Settings), cheats and mods are the player's own files */
+    /** Settings a report shows but Apply never takes: frame generation (this game's own, else Settings'; the player sets it for the phone's screen), cheats and mods (the player's own files) */
     static final String FRAME_GEN = "frame_generation", CHEATS = "cheats", MODS = "mods";
     static final List<String> INFO = Collections.unmodifiableList(Arrays.asList(FRAME_GEN, CHEATS, MODS));
     static final String[] GPU_TIMINGS = {"segment", "submission"}, GFX_QUALITIES = {"quality", "performance"};
     static final String SCENE_DEFAULT = "default", ASPECT_SHIPPED = "16:9";
-    /** The page's own per-game switches: on or off on every game */
-    static final List<String> SWITCHES = Collections.unmodifiableList(Arrays.asList(KEEP_GPU_UP, INSTANCED, CLASSIC_RP, FP16, PSO_ASYNC, FAST_CORES));
+    /** The page's own per-game switches: on or off on every game (Keep GPU clock up is a recommend row, Recommend.KEEP_GPU, offered on every game too) */
+    static final List<String> SWITCHES = Collections.unmodifiableList(Arrays.asList(Recommend.KEEP_GPU, INSTANCED, CLASSIC_RP, FP16, PSO_ASYNC, FAST_CORES));
 
     /** The settings a snapshot may hold, in the order the page lists them (Picture, Speed, Game options, Advanced; then what is only shown); "option.&lt;ENV&gt;" after them */
     static final List<String> SETTINGS;
@@ -54,7 +54,8 @@ final class Community {
         l.addAll(l.indexOf(Recommend.RES_PRESET) + 1, Arrays.asList(WINDOW, RENDER_PCT, GFX_QUALITY, SCENE));
         l.addAll(l.indexOf(Recommend.UPSCALER) + 1, Arrays.asList(SCREEN_SCALE, ASPECT));
         l.add(l.indexOf(Recommend.FPS_CAP) + 1, DECOUPLE);
-        l.add(l.indexOf(Recommend.DRS) + 1, KEEP_GPU_UP);
+        l.remove(Recommend.KEEP_GPU);
+        l.add(l.indexOf(Recommend.DRS) + 1, Recommend.KEEP_GPU);   // where the page shows it, after Dynamic resolution
         l.addAll(Arrays.asList(RAM_SAVER, GPU_TIMING, INSTANCED, CLASSIC_RP, FP16, PSO_ASYNC, LAYER_BUILD, FAST_CORES));
         l.addAll(INFO);
         SETTINGS = Collections.unmodifiableList(l);
