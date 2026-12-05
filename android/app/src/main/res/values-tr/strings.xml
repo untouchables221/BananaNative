@@ -1595,7 +1595,7 @@
     <string name="community_driver">GPU sürücüsü: %1$s</string>
     <string name="community_driver_missing">Kullandığı sürücü (%1$s) yüklü değil: kendi sürücünüz kalır. O sürücüyü yükleyip (Ayarlar › GPU sürücüsü) tekrar uygulayın.</string>
     <string name="community_dropped">Burada kullanılmıyor (bu oyun veya uygulama sürümü sunmuyor): %1$s</string>
-    <string name="community_info_only">Onların düzeninde de var, burada uygulanmaz: %1$s. Kare üretimi Ayarlar\'da tüm oyunlar için ayarlanır; hileler ve modlar kendi dosyalarındır.</string>
+    <string name="community_info_only">Onların düzeninde de var, burada uygulanmaz: %1$s. Kare üretimi kendi ekranına ve kendi Lossless.dll dosyana bağlıdır; hileler ve modlar kendi dosyalarındır.</string>
     <string name="community_same_as_yours">Bu oyun için ayarlarınız zaten aynı.</string>
     <string name="community_apply">Bu ayarları uygula</string>
     <string name="community_apply_note">Sanki kendiniz ayarlamışsınız gibi bu oyunun kendi ayarları olur. Geri al sizinkileri döndürür.</string>

@@ -1680,7 +1680,7 @@
     <string name="community_driver">GPU driver: %1$s</string>
     <string name="community_driver_missing">Their driver, %1$s, is not installed: your driver stays. Install that one (Settings › GPU driver), then apply again.</string>
     <string name="community_dropped">Not used here (this game or app version does not offer them): %1$s</string>
-    <string name="community_info_only">Also on their setup, not applied here: %1$s. Frame generation is set for every game in Settings; cheats and mods are your own files.</string>
+    <string name="community_info_only">Also on their setup, not applied here: %1$s. Frame generation depends on your own screen and your own Lossless.dll; cheats and mods are your own files.</string>
     <string name="community_same_as_yours">Your settings for this game are already the same.</string>
     <string name="community_apply">Apply these settings</string>
     <string name="community_apply_note">They become this game\'s own settings, as if you set them yourself. Undo puts yours back.</string>

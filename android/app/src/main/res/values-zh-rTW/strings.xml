@@ -1584,7 +1584,7 @@
     <string name="community_driver">GPU 驅動程式：%1$s</string>
     <string name="community_driver_missing">未安裝對方的驅動程式 %1$s：將保留你目前的驅動程式。請先安裝該驅動程式（設定 › GPU 驅動程式），然後再重新套用。</string>
     <string name="community_dropped">此處未使用（此遊戲或應用程式版本未提供）：%1$s</string>
-    <string name="community_info_only">對方設定中還有，此處不套用：%1$s。幀生成在設定中對所有遊戲統一設定；作弊和模組是你自己的檔案。</string>
+    <string name="community_info_only">對方設定中還有，此處不套用：%1$s。幀生成取決於你自己的螢幕和你自己的 Lossless.dll；作弊和模組是你自己的檔案。</string>
     <string name="community_same_as_yours">你對此遊戲的設定已經相同。</string>
     <string name="community_apply">套用這些設定</string>
     <string name="community_apply_note">它們會成為此遊戲自己的設定，就像你自己設定的一樣。復原可恢復你原本的設定。</string>

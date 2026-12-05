@@ -1639,7 +1639,7 @@
     <string name="community_driver">تعريف GPU: %1$s</string>
     <string name="community_driver_missing">تعريفهم، %1$s، غير مثبّت: سيبقى تعريفك الحالي. ثبّت ذلك التعريف (الإعدادات › تعريف GPU)، ثم طبّق مجدداً.</string>
     <string name="community_dropped">غير مستخدم هنا (هذا الإصدار من اللعبة أو التطبيق لا يوفّره): %1$s</string>
-    <string name="community_info_only">أيضًا في إعداداتهم، ولا يُطبَّق هنا: %1$s. يُضبط توليد الإطارات لكل الألعاب من الإعدادات؛ والغشّ والتعديلات ملفاتك أنت.</string>
+    <string name="community_info_only">أيضًا في إعداداتهم، ولا يُطبَّق هنا: %1$s. يعتمد توليد الإطارات على شاشتك وعلى ملف Lossless.dll الخاص بك؛ والغشّ والتعديلات ملفاتك أنت.</string>
     <string name="community_same_as_yours">إعداداتك لهذه اللعبة مطابقة بالفعل.</string>
     <string name="community_apply">تطبيق هذه الإعدادات</string>
     <string name="community_apply_note">تصبح إعدادات هذه اللعبة الخاصة، كما لو ضبطتها بنفسك. التراجع يعيد إعداداتك.</string>

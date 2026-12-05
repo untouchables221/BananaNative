@@ -1606,7 +1606,7 @@
     <string name="community_driver">Driver GPU: %1$s</string>
     <string name="community_driver_missing">Il suo driver, %1$s, non è installato: resta il tuo. Installa quello (Impostazioni › Driver GPU), poi applica di nuovo.</string>
     <string name="community_dropped">Non usate qui (questa versione del gioco o dell\'app non le offre): %1$s</string>
-    <string name="community_info_only">Anche nella loro configurazione, non applicato qui: %1$s. La generazione di fotogrammi si imposta per tutti i giochi nelle Impostazioni; trucchi e mod sono file tuoi.</string>
+    <string name="community_info_only">Anche nella loro configurazione, non applicato qui: %1$s. La generazione di fotogrammi dipende dal tuo schermo e dal tuo Lossless.dll; trucchi e mod sono file tuoi.</string>
     <string name="community_same_as_yours">Le tue impostazioni per questo gioco sono già uguali.</string>
     <string name="community_apply">Applica impostazioni</string>
     <string name="community_apply_note">Diventano le impostazioni proprie di questo gioco, come se le avessi scelte tu. Annulla rimette le tue.</string>

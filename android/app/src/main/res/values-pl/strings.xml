@@ -1617,7 +1617,7 @@
     <string name="community_driver">Sterownik GPU: %1$s</string>
     <string name="community_driver_missing">Ich sterownik, %1$s, nie jest zainstalowany: zostaje Twój sterownik. Zainstaluj tamten (Ustawienia › Sterownik GPU) i zastosuj ponownie.</string>
     <string name="community_dropped">Nieużywane tutaj (ta wersja gry lub aplikacji ich nie oferuje): %1$s</string>
-    <string name="community_info_only">Też w ich ustawieniach, tu nie stosowane: %1$s. Generowanie klatek ustawia się dla wszystkich gier w Ustawieniach; kody i mody to twoje własne pliki.</string>
+    <string name="community_info_only">Też w ich ustawieniach, tu nie stosowane: %1$s. Generowanie klatek zależy od twojego ekranu i twojego własnego Lossless.dll; kody i mody to twoje własne pliki.</string>
     <string name="community_same_as_yours">Twoje ustawienia dla tej gry są już takie same.</string>
     <string name="community_apply">Zastosuj ustawienia</string>
     <string name="community_apply_note">Stają się własnymi ustawieniami tej gry, jak gdybyś ustawił je sam. Cofnij przywraca Twoje.</string>
