@@ -231,8 +231,8 @@ final class AdvancedSettings {
 
     /**
      * One [adv] line for a Game setting (or launcher setting) whose value differs from its default: each KEY=value by the same rule as line() (known switch names only, values
-     * by logValue), the row as the source; null when there is no line. The lines are the launcher's choice: a later line of the player's (env.txt, Extra environment) wins
-     * and has its own [adv] line
+     * by logValue), the row as the source; null when there is no line. The items describe the launcher's choice, which need not be a line it passes (a toggle's KEY=1
+     * where only KEY=0 is ever passed), and a later line of the player's (env.txt, Extra environment) wins and has its own [adv] line
      */
     static String gameNote(List<AdvancedTable.Row> rows, Set<String> known, String source, List<String> lines) {
         if (lines == null) return null;

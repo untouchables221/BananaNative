@@ -694,8 +694,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /**
      * The log's [adv] line for a launcher setting whose resolved value differs from its default (changed: compared by value, whether or not the setting adds a launch line),
-     * with the lines the launcher passes for it (AdvancedSettings.gameNote): the launcher's choice, not always what the game receives, as a later line of the player's (env.txt,
-     * Extra environment; its own [adv] line) wins; nothing for an unchanged one. Called only when notes are asked for (settingsEnv's log)
+     * as KEY=value items describing the launcher's choice (AdvancedSettings.gameNote). They need not be lines the launcher passes: a toggle is noted as KEY=1 or KEY=0 even
+     * where the launch adds a line only for the other value (Full vegetation passes DM_VK_VEGETATION=0 only when off), and a later line of the player's (env.txt, Extra
+     * environment; its own [adv] line) wins. Nothing for an unchanged one. Called only when notes are asked for (settingsEnv's log)
      */
     private void noteSetting(List<String> notes, boolean changed, String source, List<String> lines) {
         if (!changed || notes == null || lines == null || lines.isEmpty()) return;
@@ -749,8 +750,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         if (prof != null) {
             env.addAll(prof.optionsEnv(optEnv -> Prefs.gameOption(this, id, optEnv)));
-            for (Profile.Option opt : prof.options)   // the log: an option turned on or off against its default (the recommended one, else off); the row by a fixed label
-                if (log) noteToggle(notes, "Game settings \u203a Game options", opt.env, Prefs.gameOption(this, id, opt.env), Prefs.defaultGameOption(this, id, opt.env));
+            if (log) for (Profile.Option opt : prof.options)   // the log: an option turned on or off against its default (the recommended one, else off); the row by a fixed label
+                noteToggle(notes, "Game settings \u203a Game options", opt.env, Prefs.gameOption(this, id, opt.env), Prefs.defaultGameOption(this, id, opt.env));
         }
         int lsfg0 = env.size();
         Lsfg.env(this, env, titleId());   // frame generation: the user's Lossless.dll and the game's settings (its own, else Settings')

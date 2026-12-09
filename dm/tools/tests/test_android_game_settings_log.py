@@ -97,8 +97,10 @@ class Wiring(unittest.TestCase):
         self.assertIn('final boolean log = notes != null;', body)
         calls = re.findall(r'(.{0,24})\bnote(?:Setting|Toggle)\(notes, ', body)
         self.assertGreater(len(calls), 30)
-        for pre in calls:
+        self.assertEqual(sum(1 for pre in calls if not pre.strip()), 1)   # the one under the guarded options loop
+        for pre in [p for p in calls if p.strip()]:
             self.assertRegex(pre, r'if \(log\) $|if \(log && [^)]*\) $|if \(env\.size\(\) > asp0\) $', f'an unguarded note: ...{pre}')   # (the last: in the aspect block, under if (log && ...))
+        self.assertIn('if (log) for (Profile.Option opt : prof.options)', body)   # no logging pass over the options for the readiness check
         # the aspect note: a changed Aspect ratio is noted with or without a launch line
         self.assertIn('if (log && aspect != null) {', body)
         self.assertIn('AdvancedSettings.choiceNote("Game settings \\u203a Aspect ratio", "aspect", aspect)', body)
