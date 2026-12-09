@@ -26,6 +26,12 @@ public final class GameSettingsLogJvmTest {
                 Collections.singletonList("DM_VK_DRIVER=/storage/emulated/0/Android/data/dev.nxnative.android/files/gpu_drivers/turnip"));
         eq("[adv] DM_VK_DRIVER=<path> (Game settings › GPU driver)", drv, "driver path redacted");
 
+        // a changed setting that adds no launch line: noted as the launcher's choice, nothing passed; a value that is not a ratio or a short word is <set>
+        eq("[adv] aspect=screen, nothing passed (Game settings › Aspect ratio)", AdvancedSettings.choiceNote("Game settings › Aspect ratio", "aspect", "screen"), "aspect, nothing passed");
+        eq("[adv] aspect=21:9, nothing passed (Game settings › Aspect ratio)", AdvancedSettings.choiceNote("Game settings › Aspect ratio", "aspect", "21:9"), "aspect ratio");
+        eq("[adv] aspect=<set>, nothing passed (<source>)", AdvancedSettings.choiceNote("Profile text", "aspect", "/sdcard/x y"), "aspect redacted, source fixed");
+        if (AdvancedSettings.choiceNote("Game settings › Aspect ratio", "aspect", null) != null) throw new AssertionError("no value: no line");
+
         if (AdvancedSettings.gameNote(null, KNOWN, "Game settings › Empty", Collections.emptyList()) != null)
             throw new AssertionError("empty lines must return null");
         if (AdvancedSettings.gameNote(null, KNOWN, "Game settings › Null", null) != null)

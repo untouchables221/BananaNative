@@ -2,6 +2,7 @@
 changed Game settings produce [adv] lines naming the setting and its env lines, paths are redacted, and [adv] none appears only when
 nothing at all is changed. javac compiles AdvancedSettings.java with stand-ins for Android's Context, AssetManager and SharedPreferences
 and for Prefs. Skipped without a JDK."""
+import re
 import shutil
 import subprocess
 import tempfile
@@ -87,6 +88,20 @@ class Wiring(unittest.TestCase):
         self.assertIn('AdvancedSettings.notes(this, id, PROTECTED, KNOWN_SWITCHES, fromFiles, gameNotes)', ga)
         # no profile text as a source: options log under one fixed row
         self.assertNotIn('" + opt.label', ga)
+
+    def test_readiness_check_computes_no_notes(self):
+        """settingsEnv's notes are guarded where they are made: with notes null (the readiness check) no note is built, not even its arguments"""
+        ga = (JAVA / 'GameActivity.java').read_text(encoding='utf-8')
+        a = ga.index('    private String settingsEnv(String id, File packDir, List<String> env, List<String> notes) {')
+        body = ga[a:ga.index('\n    }\n', a)]
+        self.assertIn('final boolean log = notes != null;', body)
+        calls = re.findall(r'(.{0,24})\bnote(?:Setting|Toggle)\(notes, ', body)
+        self.assertGreater(len(calls), 30)
+        for pre in calls:
+            self.assertRegex(pre, r'if \(log\) $|if \(log && [^)]*\) $|if \(env\.size\(\) > asp0\) $', f'an unguarded note: ...{pre}')   # (the last: in the aspect block, under if (log && ...))
+        # the aspect note: a changed Aspect ratio is noted with or without a launch line
+        self.assertIn('if (log && aspect != null) {', body)
+        self.assertIn('AdvancedSettings.choiceNote("Game settings \\u203a Aspect ratio", "aspect", aspect)', body)
 
     def test_launch_env_unchanged(self):
         """the launch lines are made by the same calls as before the log change (the note is computed beside them, never instead)"""

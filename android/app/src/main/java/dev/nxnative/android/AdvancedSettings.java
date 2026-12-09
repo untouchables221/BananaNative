@@ -223,7 +223,7 @@ final class AdvancedSettings {
             "Settings \u203a Time of day", "Settings \u203a Users"));
 
     /**
-     * A launcher toggle's item for gameNote: KEY=1 or KEY=0, the value the game starts with, when it differs from its default (the reader's own default: the recommended value,
+     * A launcher toggle's item for gameNote: KEY=1 or KEY=0, the launcher's value, when it differs from its default (the reader's own default: the recommended value,
      * else the built-in one); null when it does not. Compared by value, so an untouched recommendation or an explicit choice equal to the default is no change, and a
      * recommended-on option turned off is one, though it adds no launch line
      */
@@ -231,7 +231,8 @@ final class AdvancedSettings {
 
     /**
      * One [adv] line for a Game setting (or launcher setting) whose value differs from its default: each KEY=value by the same rule as line() (known switch names only, values
-     * by logValue), the row as the source; null when there is no line
+     * by logValue), the row as the source; null when there is no line. The lines are the launcher's choice: a later line of the player's (env.txt, Extra environment) wins
+     * and has its own [adv] line
      */
     static String gameNote(List<AdvancedTable.Row> rows, Set<String> known, String source, List<String> lines) {
         if (lines == null) return null;
@@ -243,6 +244,17 @@ final class AdvancedSettings {
         }
         if (items.isEmpty()) return null;
         return "[adv] " + String.join(" ", items) + " (" + (GAME_SOURCES.contains(source) ? source : "<source>") + ")";
+    }
+
+    /**
+     * One [adv] line for a Game setting changed from its default that adds no launch line (Aspect ratio's Screen shape on a window about 16:9, a native-aspect variant the
+     * pack lacks): key=value, "nothing passed", the row as the source. The value shows when it is a ratio (21:9) or a short lowercase word (screen), else <set>; key is the
+     * launcher's own fixed name. null for a null value
+     */
+    static String choiceNote(String source, String key, String value) {
+        if (value == null) return null;
+        String v = value.matches("[0-9]{1,3}:[0-9]{1,3}|[a-z]{1,12}") ? value : "<set>";
+        return "[adv] " + key + "=" + v + ", nothing passed (" + (GAME_SOURCES.contains(source) ? source : "<source>") + ")";
     }
 
     /**

@@ -694,7 +694,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /**
      * The log's [adv] line for a launcher setting whose resolved value differs from its default (changed: compared by value, whether or not the setting adds a launch line),
-     * with lines saying the value it starts with (AdvancedSettings.gameNote); nothing for an unchanged one
+     * with the lines the launcher passes for it (AdvancedSettings.gameNote): the launcher's choice, not always what the game receives, as a later line of the player's (env.txt,
+     * Extra environment; its own [adv] line) wins; nothing for an unchanged one. Called only when notes are asked for (settingsEnv's log)
      */
     private void noteSetting(List<String> notes, boolean changed, String source, List<String> lines) {
         if (!changed || notes == null || lines == null || lines.isEmpty()) return;
@@ -704,7 +705,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     private void noteSetting(List<String> notes, boolean changed, String source, String... lines) { noteSetting(notes, changed, source, Arrays.asList(lines)); }
 
-    /** A toggle's line for the log when the value it starts with differs from its default (AdvancedSettings.toggleLine), whatever the launch adds for it */
+    /** A toggle's line for the log when the launcher's value for it differs from its default (AdvancedSettings.toggleLine), whatever the launch adds for it */
     private void noteToggle(List<String> notes, String source, String key, boolean on, boolean def) {
         String l = AdvancedSettings.toggleLine(key, on, def);
         if (l != null) noteSetting(notes, true, source, l);
@@ -720,13 +721,14 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private String settingsEnv(String id, File packDir, List<String> env, List<String> notes) {
+        final boolean log = notes != null;   // the Game settings notes only when asked for: the readiness check (notes null) computes none of them, not even their arguments
         // Game resolution: the game's own setting, else the main screen's: the window size the host gives the game (window_fn), or the graphics scale and operation
         // mode that give that size (graphics_scale rows), as its profile says (Profile.resolutionEnv); nothing for a game with neither
         Profile prof = Profile.of(id);
         if (prof != null) {
             List<String> resEnv = prof.resolutionEnv(Prefs.startWindow(this, id));   // a Resolution preset's window, else Game resolution's (Prefs.startWindow, ResPresets)
             env.addAll(resEnv);
-            noteSetting(notes, !Prefs.startWindow(this, id).equals(Prefs.defaultStartWindow(this, id)), "Game settings \u203a Resolution", resEnv);
+            if (log) noteSetting(notes, !Prefs.startWindow(this, id).equals(Prefs.defaultStartWindow(this, id)), "Game settings \u203a Resolution", resEnv);
         }
         // Resolution, Upscaling quality and Graphics quality (a render_cfg row: Profile.renderCfg), kept as the setting this run starts with: the loader sizes the render target
         // pool for it, and the in-game panel compares a pick with it (Profile.renderRestartNote)
@@ -734,108 +736,108 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             startRender = Prefs.render(this, prof, id);
             List<String> renEnv = Profile.renderEnv(startRender);
             env.addAll(renEnv);
-            noteSetting(notes, !renEnv.equals(Profile.renderEnv(Prefs.defaultRender(this, prof, id))), "Game settings \u203a Resolution", renEnv);
+            if (log) noteSetting(notes, !renEnv.equals(Profile.renderEnv(Prefs.defaultRender(this, prof, id))), "Game settings \u203a Resolution", renEnv);
         }
         {   // Time of day (the launcher's System › Time of day): the host's DM_TIME, so a game with a day/night cycle can be started at a chosen time
             String tod = Prefs.timeOverride(this);
-            if (!tod.isEmpty()) { env.add("DM_TIME=" + tod); noteSetting(notes, true, "Settings \u203a Time of day", "DM_TIME=" + tod); }
+            if (!tod.isEmpty()) { env.add("DM_TIME=" + tod); if (log) noteSetting(notes, true, "Settings \u203a Time of day", "DM_TIME=" + tod); }
         }
         if (prof != null && prof.vegetationDetail) {
             boolean full = Prefs.fullVegetation(this, id);
             if (!full) env.add("DM_VK_VEGETATION=0");
-            noteToggle(notes, "Game settings \u203a Full vegetation", "DM_VK_VEGETATION", full, Prefs.defaultFullVegetation(this, id));
+            if (log) noteToggle(notes, "Game settings \u203a Full vegetation", "DM_VK_VEGETATION", full, Prefs.defaultFullVegetation(this, id));
         }
         if (prof != null) {
             env.addAll(prof.optionsEnv(optEnv -> Prefs.gameOption(this, id, optEnv)));
             for (Profile.Option opt : prof.options)   // the log: an option turned on or off against its default (the recommended one, else off); the row by a fixed label
-                noteToggle(notes, "Game settings \u203a Game options", opt.env, Prefs.gameOption(this, id, opt.env), Prefs.defaultGameOption(this, id, opt.env));
+                if (log) noteToggle(notes, "Game settings \u203a Game options", opt.env, Prefs.gameOption(this, id, opt.env), Prefs.defaultGameOption(this, id, opt.env));
         }
         int lsfg0 = env.size();
         Lsfg.env(this, env, titleId());   // frame generation: the user's Lossless.dll and the game's settings (its own, else Settings')
-        noteSetting(notes, Lsfg.on(this, titleId()), "Game settings \u203a Frame generation", new ArrayList<>(env.subList(lsfg0, env.size())));
+        if (log) noteSetting(notes, Lsfg.on(this, titleId()), "Game settings \u203a Frame generation", new ArrayList<>(env.subList(lsfg0, env.size())));
         int up0 = env.size();
         GameUpscaler.env(this, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
-        noteSetting(notes, !GameUpscaler.lines(this, id).equals(GameUpscaler.defaultLines(this, id)), "Game settings \u203a Upscaler", new ArrayList<>(env.subList(up0, env.size())));
+        if (log) noteSetting(notes, !GameUpscaler.lines(this, id).equals(GameUpscaler.defaultLines(this, id)), "Game settings \u203a Upscaler", new ArrayList<>(env.subList(up0, env.size())));
         if (Prefs.drsGame(id)) {
             int drsIdx = Prefs.drs(this, id);
             int[] drs = Prefs.DRS[drsIdx];
             String line = "DM_DRS=" + drs[0] + "," + drs[1];
             env.add(line);   // dynamic resolution range (Prefs.DRS)
-            noteSetting(notes, drsIdx != Prefs.defaultDrs(this, id), "Game settings \u203a Dynamic resolution", line);
+            if (log) noteSetting(notes, drsIdx != Prefs.defaultDrs(this, id), "Game settings \u203a Dynamic resolution", line);
         }
         int cap = Prefs.fpsCap(this, id);   // the game's own frame rate cap (its in-game panel, its Game settings), else the main screen's (unset: the profile's fps_target)
         if (Prefs.paced(id)) {   // speed follows the measured rate: presents on the host's own tick at the display's refresh rate, no interval locking, and a frame limit (Prefs.PACE_CAPS)
             int pace = Prefs.paceCap(this, id);
             String lim = "DM_FPS_LIMIT=" + (pace > 0 ? pace : 60);
             env.add("DM_PRESENT_INTERVAL=display"); env.add("DM_PRESENT_HZ=" + displayHz()); env.add("DM_FPS_TARGET=0"); env.add(lim);
-            noteSetting(notes, pace != Prefs.defaultPaceCap(this, id), "Game settings \u203a Frame rate cap", lim);
+            if (log) noteSetting(notes, pace != Prefs.defaultPaceCap(this, id), "Game settings \u203a Frame rate cap", lim);
             if (!Prefs.decouple(this, id)) {
                 env.add("DM_FPS_DECOUPLE=0");   // Full game speed at low frame rates off (the in-game panel changes it live)
-                noteSetting(notes, true, "Game settings \u203a Full game speed at low frame rates", "DM_FPS_DECOUPLE=0");
+                if (log) noteSetting(notes, true, "Game settings \u203a Full game speed at low frame rates", "DM_FPS_DECOUPLE=0");
             }
         } else if (Prefs.limited(id)) {   // a profile's default frame limit (fps_limit), which the host applies itself: only the player's own choice is passed (60 fps = none: the game's own interval)
             if (Prefs.chosenFpsCap(this, id)) {
                 int pace = Prefs.paceCap(this, id);
                 String lim = "DM_FPS_LIMIT=" + Math.max(pace, 0);
                 env.add(lim);   // the player's or the recommended cap
-                noteSetting(notes, pace != Prefs.defaultPaceCap(this, id), "Game settings \u203a Frame rate cap", lim);
+                if (log) noteSetting(notes, pace != Prefs.defaultPaceCap(this, id), "Game settings \u203a Frame rate cap", lim);
             }
         } else if (cap >= 0) {
             String tgt = "DM_FPS_TARGET=" + cap;
             env.add(tgt);
-            noteSetting(notes, cap != Prefs.defaultFpsCap(this, id), "Game settings \u203a Frame rate cap", tgt);
+            if (log) noteSetting(notes, cap != Prefs.defaultFpsCap(this, id), "Game settings \u203a Frame rate cap", tgt);
         }
         if (Prefs.frameSkip(id) && !Prefs.decouple(this, id)) {
             env.add("DM_FPS_DECOUPLE=0");   // Full game speed at low frame rates off for a frame-skip game (the in-game panel changes it live); its presentation stays the game's interval
-            noteSetting(notes, true, "Game settings \u203a Full game speed at low frame rates", "DM_FPS_DECOUPLE=0");
+            if (log) noteSetting(notes, true, "Game settings \u203a Full game speed at low frame rates", "DM_FPS_DECOUPLE=0");
         }
         if (Prefs.steps(id)) {
             boolean hold = Prefs.hold60(this, id);
             if (hold) env.add("DM_FPS_HOLD60=1");   // Hold 60 fps: one step a frame at the cap of 60 (the in-game panel changes it live)
-            noteToggle(notes, "Game settings \u203a Hold 60 fps", "DM_FPS_HOLD60", hold, Prefs.defaultHold60(this, id));
+            if (log) noteToggle(notes, "Game settings \u203a Hold 60 fps", "DM_FPS_HOLD60", hold, Prefs.defaultHold60(this, id));
         }
         int drv0 = env.size();
         String gpuNote = GpuDriver.env(this, id, env);   // the game's GPU driver, else the main screen's (DM_VK_DRIVER)
         if (env.size() > drv0) {
-            noteSetting(notes, driverChanged(id), "Game settings \u203a GPU driver", new ArrayList<>(env.subList(drv0, env.size())));
+            if (log) noteSetting(notes, driverChanged(id), "Game settings \u203a GPU driver", new ArrayList<>(env.subList(drv0, env.size())));
         }
         String ts = Prefs.gpuTs(this, id);   // Game settings › GPU timing; unset: the profile's gpu_timestamps (a DM_NVN_GPU_TS line of env.txt or the game's own lines comes later and wins)
-        if (ts != null) { env.add("DM_NVN_GPU_TS=" + ts); noteSetting(notes, prof == null || !ts.equals(prof.gpuTs), "Game settings \u203a GPU timing", "DM_NVN_GPU_TS=" + ts); }
+        if (ts != null) { env.add("DM_NVN_GPU_TS=" + ts); if (log) noteSetting(notes, prof == null || !ts.equals(prof.gpuTs), "Game settings \u203a GPU timing", "DM_NVN_GPU_TS=" + ts); }
         int xb = Prefs.xboxButtons(this, id);   // Xbox button label swap (Game settings, Settings)
         int xb0 = env.size();
         if (xb > 0) env.add("DM_XBOX_LABELS=1");
         if (xb == 2) env.add("DM_PAD_LABELLED=2");
-        if (xb > 0) noteSetting(notes, true, "Game settings \u203a Xbox button labels", new ArrayList<>(env.subList(xb0, env.size())));
-        if (Prefs.instancedDraws(this, id)) { env.add("DM_VK_INSTANCE=1"); noteSetting(notes, true, "Game settings \u203a Instanced draws", "DM_VK_INSTANCE=1"); }   // Game settings › Instanced draws
-        if (Prefs.classicPasses(this, id)) { env.add("DM_VK_CLASSIC_RP=1"); noteSetting(notes, true, "Game settings \u203a Classic render passes", "DM_VK_CLASSIC_RP=1"); }   // Game settings › Classic render passes
+        if (log && xb > 0) noteSetting(notes, true, "Game settings \u203a Xbox button labels", new ArrayList<>(env.subList(xb0, env.size())));
+        if (Prefs.instancedDraws(this, id)) { env.add("DM_VK_INSTANCE=1"); if (log) noteSetting(notes, true, "Game settings \u203a Instanced draws", "DM_VK_INSTANCE=1"); }   // Game settings › Instanced draws
+        if (Prefs.classicPasses(this, id)) { env.add("DM_VK_CLASSIC_RP=1"); if (log) noteSetting(notes, true, "Game settings \u203a Classic render passes", "DM_VK_CLASSIC_RP=1"); }   // Game settings › Classic render passes
         boolean keepUp = Prefs.keepGpuUp(this, id);
         if (keepUp) env.add("DM_VK_ADPF_SPAN_ANY=1");   // Game settings › Keep GPU clock up (off: the ADPF reports keep the span only for the ADPF floor; on a host-DCVS Adreno with the KGSL floor it is that floor alone)
-        noteToggle(notes, "Game settings \u203a Keep GPU clock up", "DM_VK_ADPF_SPAN_ANY", keepUp, Prefs.defaultKeepGpuUp(this, id));
-        if (!Prefs.layerBuild(this, id)) { env.add("DM_VK_LAYER=0"); noteSetting(notes, true, "Game settings \u203a Shaders while playing", "DM_VK_LAYER=0"); }   // Game settings › Shaders while playing off: no run-time shader layer (the game then needs a library, as before)
+        if (log) noteToggle(notes, "Game settings \u203a Keep GPU clock up", "DM_VK_ADPF_SPAN_ANY", keepUp, Prefs.defaultKeepGpuUp(this, id));
+        if (!Prefs.layerBuild(this, id)) { env.add("DM_VK_LAYER=0"); if (log) noteSetting(notes, true, "Game settings \u203a Shaders while playing", "DM_VK_LAYER=0"); }   // Game settings › Shaders while playing off: no run-time shader layer (the game then needs a library, as before)
         if (Prefs.skipLayersGame(id)) {
             boolean skip = Prefs.skipLayers(this, id);
             String skipLine = "DM_VK_SKIP_FS=" + Prefs.skipLayersKeys(id);
             if (skip) env.add(skipLine);   // Game settings › Speedhack: Turn off hidden layers
-            noteSetting(notes, skip != Prefs.defaultSkipLayers(this, id), "Game settings \u203a Speedhack: Turn off hidden layers", skip ? skipLine : "DM_VK_SKIP_FS=");
+            if (log) noteSetting(notes, skip != Prefs.defaultSkipLayers(this, id), "Game settings \u203a Speedhack: Turn off hidden layers", skip ? skipLine : "DM_VK_SKIP_FS=");
         }
         if (Prefs.fp16(this, id)) {
             env.add("TU_DEBUG=fp16"); env.add("FD_MESA_DEBUG=fp16");   // Game settings › Fast FP16 shader math
-            noteSetting(notes, true, "Game settings \u203a Fast FP16 shader math", "TU_DEBUG=fp16", "FD_MESA_DEBUG=fp16");
+            if (log) noteSetting(notes, true, "Game settings \u203a Fast FP16 shader math", "TU_DEBUG=fp16", "FD_MESA_DEBUG=fp16");
         }
         boolean psoAsync = Prefs.psoAsync(this, id);
         env.add("DM_VK_PSO_ASYNC=" + (psoAsync ? 2 : 0));   // Game settings › Background pipelines (an env.txt line of the player's comes later and wins)
-        noteSetting(notes, psoAsync != Prefs.PSO_ASYNC_DEFAULT, "Game settings \u203a Background pipelines", "DM_VK_PSO_ASYNC=" + (psoAsync ? 2 : 0));
+        if (log) noteSetting(notes, psoAsync != Prefs.PSO_ASYNC_DEFAULT, "Game settings \u203a Background pipelines", "DM_VK_PSO_ASYNC=" + (psoAsync ? 2 : 0));
         int ramLevel = Prefs.ramSaverLevel(this, id);   // 0 off, 1 RAM saver, 2 Strong (the host reads DM_VK_RAM_SAVER=2 for the finest two texture levels left out, a sixth of RAM for the texture cache, one background compile at a time)
         if (ramLevel > 0) {
             env.add("DM_MEM_FILEBACK=1"); env.add("DM_MEM_FILEBACK_KINDS=shader,texture"); env.add("DM_VK_RAM_SAVER=" + ramLevel);   // Game settings › RAM saver: texture pools in a file in TMPDIR, the cache folder (vka_mem.c "File-backed pools"); lines of env.txt or the game's own come later and win
-            noteSetting(notes, true, "Game settings \u203a RAM saver", "DM_MEM_FILEBACK=1", "DM_MEM_FILEBACK_KINDS=shader,texture", "DM_VK_RAM_SAVER=" + ramLevel);
+            if (log) noteSetting(notes, true, "Game settings \u203a RAM saver", "DM_MEM_FILEBACK=1", "DM_MEM_FILEBACK_KINDS=shader,texture", "DM_VK_RAM_SAVER=" + ramLevel);
         }
         String padMap = Prefs.padMap(this, id);   // Button mapping (Game settings, Settings): wins over the label swap's A/B for the buttons it names
-        if (!padMap.isEmpty()) { env.add("DM_PAD_MAP=" + padMap); noteSetting(notes, true, "Game settings \u203a Button mapping", "DM_PAD_MAP=" + padMap); }
+        if (!padMap.isEmpty()) { env.add("DM_PAD_MAP=" + padMap); if (log) noteSetting(notes, true, "Game settings \u203a Button mapping", "DM_PAD_MAP=" + padMap); }
         float motion = Prefs.motionFactor(this, id);
         env.add("DM_MOTION_SENS=" + motion);   // Game settings › Controls › Motion sensitivity (the phone's gyro, 50 % unless the player chose; env.txt lines come later and win)
-        noteSetting(notes, Prefs.motionSens(this, id) != Prefs.MOTION_DEFAULT, "Game settings \u203a Motion sensitivity", "DM_MOTION_SENS=" + motion);
-        if (Prefs.stretch(this, id)) { env.add("DM_VK_STRETCH=1"); noteSetting(notes, true, "Game settings \u203a Stretch to screen", "DM_VK_STRETCH=1"); }   // Game settings › Display › Stretch to screen (or the in-game panel's Picture rows)
+        if (log) noteSetting(notes, Prefs.motionSens(this, id) != Prefs.MOTION_DEFAULT, "Game settings \u203a Motion sensitivity", "DM_MOTION_SENS=" + motion);
+        if (Prefs.stretch(this, id)) { env.add("DM_VK_STRETCH=1"); if (log) noteSetting(notes, true, "Game settings \u203a Stretch to screen", "DM_VK_STRETCH=1"); }   // Game settings › Display › Stretch to screen (or the in-game panel's Picture rows)
         int asp0 = env.size();
         String aspect = Prefs.aspect(this, id), variant = aspect == null || Profile.of(id) == null ? null : Profile.of(id).aspectVariant(aspect);
         if (variant != null && ScreenShape.CHOICE.equals(aspect)) {   // Screen shape on a native-aspect variant that follows the shape (game.tsv variant label "screen", loader.c shape_apply): the window's shape, 1:1 to 16:9
@@ -863,15 +865,18 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (shape != null) env.add("DM_VK_PICTURE_ASPECT=" + shape);
             shapeNote = ("[nxlaunch] aspect ratio: screen shape, window " + b.width() + "x" + b.height() + (orientationFixed() ? " (landscape)" : "") + (shape == null ? ": about 16:9, nothing passed" : " -> " + shape));
         }
-        if (env.size() > asp0) noteSetting(notes, aspect != null, "Game settings \u203a Aspect ratio", new ArrayList<>(env.subList(asp0, env.size())));
+        if (log && aspect != null) {   // a changed aspect is noted whether or not it adds a launch line (Screen shape on a window about 16:9, a variant the pack lacks: nothing passed)
+            if (env.size() > asp0) noteSetting(notes, true, "Game settings \u203a Aspect ratio", new ArrayList<>(env.subList(asp0, env.size())));
+            else { String n = AdvancedSettings.choiceNote("Game settings \u203a Aspect ratio", "aspect", aspect); if (n != null) notes.add(n); }
+        }
         int picSize = Prefs.pictureSize(this, id);   // the in-game panel's Picture size; 100 (the default) is not passed
-        if (picSize < PictureFit.SIZE_MAX) { env.add("DM_VK_PICTURE_SIZE=" + picSize); noteSetting(notes, true, "Game settings \u203a Picture size", "DM_VK_PICTURE_SIZE=" + picSize); }
+        if (picSize < PictureFit.SIZE_MAX) { env.add("DM_VK_PICTURE_SIZE=" + picSize); if (log) noteSetting(notes, true, "Game settings \u203a Picture size", "DM_VK_PICTURE_SIZE=" + picSize); }
         String vol = AppVolume.envLine(Prefs.volume(this, id));   // app-wide output gain; 100 % (full) is not passed
-        if (vol != null) { env.add(vol); noteSetting(notes, true, "Game settings \u203a Volume", vol); }
+        if (vol != null) { env.add(vol); if (log) noteSetting(notes, true, "Game settings \u203a Volume", vol); }
         String lang = GameLanguage.env(Prefs.gameLang(this, id), GameSettings.phoneTag());   // Game settings › Game language: the phone's by default (a DM_LANG line of the user's wins)
-        if (lang != null) { env.add(lang); noteSetting(notes, Prefs.gameLang(this, id) != null, "Game settings \u203a Game language", lang); }
+        if (lang != null) { env.add(lang); if (log) noteSetting(notes, Prefs.gameLang(this, id) != null, "Game settings \u203a Game language", lang); }
         List<String> usersEnv = Users.env(this);
-        if (!usersEnv.isEmpty()) { env.addAll(usersEnv); noteSetting(notes, true, "Settings \u203a Users", usersEnv); }   // Settings › Users: the users the game's account calls list and its user selector offers (hle_account.c), and the one it starts with
+        if (!usersEnv.isEmpty()) { env.addAll(usersEnv); if (log) noteSetting(notes, true, "Settings \u203a Users", usersEnv); }   // Settings › Users: the users the game's account calls list and its user selector offers (hle_account.c), and the one it starts with
         return gpuNote;
     }
     private String readinessLine;
