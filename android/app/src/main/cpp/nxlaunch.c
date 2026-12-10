@@ -393,6 +393,16 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_start(JNIEnv *env, jclas
         char *kv = ev.v[i], *eq = strchr(kv, '=');
         if (eq) { *eq = 0; setenv(kv, eq + 1, 1); }
     }
+    // The NPU's FastRPC PD finds the pack's ADSP skels through ADSP_LIBRARY_PATH, which the launcher passes in env (Fsr4Assets.java). A run that carries only DM_FSR4_DIR, from
+    // env.txt or from a replay of someone's environment, would leave it unset and the PD would look in the system's own paths for a skel of another arch: fill it here, where it is
+    // still single-threaded and before the host thread, and only when nothing set it.
+    { const char *fr = getenv("DM_FSR4_DIR");
+      if (fr && *fr && !getenv("ADSP_LIBRARY_PATH")) {
+          char ap[4200];
+          snprintf(ap, sizeof ap, "%s/adsp;/vendor/dsp/cdsp;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp", fr);
+          setenv("ADSP_LIBRARY_PATH", ap, 1);
+          fprintf(stderr, "[nxlaunch] ADSP_LIBRARY_PATH from DM_FSR4_DIR\n");
+      } }
     launch_log_env(stderr, &lv);
     jni_strs_free(&ev); jni_strs_free(&lv);
     pthread_mutex_lock(&g_win_mu);

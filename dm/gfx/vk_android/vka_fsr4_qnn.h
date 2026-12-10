@@ -25,6 +25,8 @@ vka_fsr4_qnn *vka_fsr4_qnn_init(const char *fsr4_dir, int preset, const char *po
 int           vka_fsr4_qnn_load_preset(vka_fsr4_qnn *q, int preset);
 void         *vka_fsr4_qnn_ahb(const vka_fsr4_qnn *q);
 int           vka_fsr4_qnn_dmabuf_fd(const vka_fsr4_qnn *q);
+// 1 when the imported AHB's memory type is host-coherent: vka_fsr4.c sets it at init (vka_fsr4_zc_host_coherent)
+int           vka_fsr4_zc_host_coherent(void);
 int           vka_fsr4_qnn_exec(vka_fsr4_qnn *q, int preset, int slot, double *out_ms);
 void          vka_fsr4_qnn_free(vka_fsr4_qnn *q);
 

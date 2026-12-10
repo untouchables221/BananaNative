@@ -85,6 +85,7 @@ static struct {
 
     vka_fsr4_qnn *qnn;
     f4_buf zc_buf;
+    int zc_host_coherent;   // the imported AHB's memory type carries VK_MEMORY_PROPERTY_HOST_COHERENT_BIT (vka_fsr4_zc_host_coherent)
 
     VkSampler sampler;
     VkDescriptorSetLayout dsl[4];
@@ -108,6 +109,10 @@ static struct {
     double htp_sum_ms, tot_sum_ms;
     uint64_t stat_n;
 } F;
+
+// The imported AHB's memory type, read once at init: 1 when that type is host-coherent, the one case where the CPU's dc civac is provably not needed. vka_fsr4_qnn.c's
+// civac_default() decides from this and from DM_VK_FSR4_CIVAC. It is 0 before init and on a type that is not coherent, where the flush stays on.
+int vka_fsr4_zc_host_coherent(void) { return F.zc_host_coherent; }
 
 static uint32_t round_up(uint32_t v, uint32_t m) { return (v + m - 1u) / m * m; }
 static uint32_t div_up(uint32_t v, uint32_t d) { return (v + d - 1u) / d; }
@@ -447,6 +452,7 @@ static int f4_ready(int initial_preset) {
         VLOG("FSR4 NPU: zero-copy AHB in memory type %u (%u B, %u type bits): host_coherent=%d host_visible=%d device_local=%d",
              mt, (unsigned)ap.allocationSize, ap.memoryTypeBits,
              !!(mf & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT), !!(mf & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT), !!(mf & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT));
+        F.zc_host_coherent = !!(mf & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         if (!(mf & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
             VLOG_ONCE("FSR4 NPU: that type is not host-coherent; the queue-family release and the CPU's dc civac are the whole flush between the GPU and the HTP");
     }

@@ -152,6 +152,7 @@ DM_FPS_TARGET	advanced	Performance	Frame rate cap		toggle			game		Game settings 
 DM_FS	developer	Diagnostics			text			both							
 DM_FSLOG	developer	Diagnostics			text			both							
 DM_FSLOG_HASH	developer	Diagnostics			text			both							
+DM_FSR4_DIR	developer	Diagnostics			text			both							
 DM_FULLSCREEN	internal	Game			text			both						Mac or iOS only	
 DM_GAME	developer	Game			text			both							
 DM_GAMES_DIR	developer	Diagnostics			text			both							
@@ -657,6 +658,15 @@ DM_VK_FSR3_OUT_W	developer	Graphics			text			both
 DM_VK_FSR3_RESET	developer	Diagnostics			text			both							
 DM_VK_FSR3_SHARP	developer	Graphics			text			both							
 DM_VK_FSR3_WAVE	developer	Diagnostics			text		1 (quad shuffles) with Turnip, 0 with other drivers	both							
+DM_VK_FSR4_CIVAC	advanced	Graphics	NPU flush	The NPU mode costs more than its profile says: this drops the CPU flush around each exchange	choice	auto=;on=1;off=0	On (off only when the buffer's memory type is host-coherent)	both	Off where the memory is not coherent gives a smeared or frozen picture						
+DM_VK_FSR4_JX	developer	Diagnostics			text			both							
+DM_VK_FSR4_JY	developer	Diagnostics			text			both							
+DM_VK_FSR4_LOG	developer	Diagnostics			text			both							
+DM_VK_FSR4_MX	developer	Diagnostics			text			both							
+DM_VK_FSR4_MY	developer	Diagnostics			text			both							
+DM_VK_FSR4_POWER	developer	Graphics			text			both							
+DM_VK_FSR4_PRESET	developer	Graphics			text			both							
+DM_VK_FSR4_RESET	developer	Diagnostics			text			both							
 DM_VK_FSR_SHARP	developer	Graphics			text			both							
 DM_VK_GATE_EVENT	developer	Graphics			text			both							
 DM_VK_GFX_CACHE_MAX	developer	Memory			text			both							

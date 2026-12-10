@@ -58,6 +58,7 @@ struct vka_fsr4_qnn {
     int dmabuf_fd;
     uint8_t *mapped;
     size_t dline;
+    int civac_on;   // -1 until the first exchange decides it (civac_wanted): 1 when the CPU's dc civac runs around every exchange with the HTP, 0 when the imported AHB's memory type is host-coherent or DM_VK_FSR4_CIVAC turns it off
     qnn_preset presets[2];
 };
 
@@ -78,6 +79,21 @@ static size_t query_dcache_line(void) {
 #endif
 }
 
+// Whether the CPU's dc civac runs around every exchange with the HTP. The imported AHB's memory type decides when the user has not: a type that is host-coherent does not
+// need it and another one does (Adreno's device-local types are the second), so the answer is "flush unless the type says it is not needed". DM_VK_FSR4_CIVAC=0|1 overrides
+// both, for the A/B that shows what the flush costs; vka_fsr4.c logs the type once at init (FSR4 NPU: zero-copy AHB in memory type ...).
+static int civac_default(void) {
+    const char *s = getenv("DM_VK_FSR4_CIVAC");
+    if (s && *s) return !(s[0] == '0' && !s[1]);
+    return vka_fsr4_zc_host_coherent() ? 0 : 1;
+}
+
+// Resolved at the first exchange, not in init: vka_fsr4.c calls vka_fsr4_qnn_init before it imports the AHB, so the memory type is not known yet and asking then would answer for
+// a buffer that does not exist. By the first exchange it is set (or the NPU never got that far), and the answer is what every later exchange uses.
+static int civac_wanted(vka_fsr4_qnn *q) {
+    if (q->civac_on < 0) q->civac_on = civac_default();
+    return q->civac_on;
+}
 static void civac_range(const void *ptr, size_t bytes, size_t line) {
 #if defined(__aarch64__)
     if (!ptr || !bytes) return;
@@ -522,6 +538,7 @@ vka_fsr4_qnn *vka_fsr4_qnn_init(const char *fsr4_dir, int preset, const char *po
     pthread_mutex_init(&q->mu, NULL);
     q->dmabuf_fd = -1;
     q->dline = query_dcache_line();
+    q->civac_on = -1;
     snprintf(q->dir, sizeof q->dir, "%s", fsr4_dir);
     snprintf(q->power_mode, sizeof q->power_mode, "%s", (power_mode && *power_mode) ? power_mode : "turbo");
 
@@ -659,11 +676,11 @@ int vka_fsr4_qnn_exec(vka_fsr4_qnn *q, int preset, int slot, double *out_ms) {
     }
     uint64_t off_in = (uint64_t)slot * VKA_FSR4_TENSOR_BYTES;
     uint64_t off_out = (uint64_t)(2 + slot) * VKA_FSR4_TENSOR_BYTES;
-    civac_range(q->mapped + off_in, VKA_FSR4_TENSOR_BYTES, q->dline);
+    if (civac_wanted(q)) civac_range(q->mapped + off_in, VKA_FSR4_TENSOR_BYTES, q->dline);
     double t0 = mono_ms();
     Qnn_ErrorHandle_t qe = q->Q->graphExecute(p->graph, &p->in_t[slot], 1, &p->out_t[slot], 1, NULL, NULL);
     double dt = mono_ms() - t0;
-    civac_range(q->mapped + off_out, VKA_FSR4_TENSOR_BYTES, q->dline);
+    if (civac_wanted(q)) civac_range(q->mapped + off_out, VKA_FSR4_TENSOR_BYTES, q->dline);
     pthread_mutex_unlock(&q->mu);
     if (out_ms) *out_ms = dt;
     if (qe != QNN_SUCCESS_CODE) {

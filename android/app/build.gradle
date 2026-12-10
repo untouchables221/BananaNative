@@ -57,7 +57,9 @@ def nxFsr4Npu = providers.gradleProperty('nxFsr4Npu').getOrElse('false') == 'tru
 def nxFsr4AssetsDir = providers.gradleProperty('nxFsr4AssetsDir').orElse(providers.environmentVariable('NX_FSR4_ASSETS_DIR')).getOrNull()
 // The Hexagon arch the FSR 4 NPU asset pack is for (73, 75, 79, 81; the pack's <vNN>/ graphs, adsp/libQnnHtpV<NN>*.so and the host's NX_FSR4_HTP_ARCH_NUM). A
 // pack of one arch does not run on another's HTP core: the host says so once and leaves the NPU off (vka_fsr4_qnn.c htp_arch_ok, android/README.md "FSR 4 NPU")
-def nxFsr4HtpArch = providers.gradleProperty('nxFsr4HtpArch').getOrElse('81')
+def nxFsr4HtpArchProp = providers.gradleProperty('nxFsr4HtpArch').getOrElse('81').trim()
+// v81 and 81 are the same arch: the pack's own names (the <vNN>/ directory, libQnnHtpVNN*) carry the v, the number here does not.
+def nxFsr4HtpArch = nxFsr4HtpArchProp.startsWith('v') ? nxFsr4HtpArchProp.substring(1) : nxFsr4HtpArchProp
 if (!(nxFsr4HtpArch in ['73', '75', '79', '81'])) {
     throw new GradleException("-PnxFsr4HtpArch must be 73, 75, 79 or 81 (the Hexagon arch the FSR 4 NPU graphs and skels are for), not ${nxFsr4HtpArch}")
 }
@@ -601,9 +603,8 @@ if (nxFsr4Npu) {
         "adsp/libQnnHtpV${nxFsr4HtpArch}.so",
         "adsp/libQnnHtpV${nxFsr4HtpArch}Skel.so",
         "adsp/libQairtHtpV${nxFsr4HtpArch}Skel.so",
-        "adsp/libqnnhtpv${nxFsr4HtpArch}.cat",
-        "adsp/libqairthtpv${nxFsr4HtpArch}.cat",
-    ]
+    // QAIRT 2.47 ships the .cat files for v81 only (a v79 pack has none), so they are required where they exist and not asked for elsewhere
+    ] + (nxFsr4HtpArch == '81' ? ['adsp/libqnnhtpv81.cat', 'adsp/libqairthtpv81.cat'] : [])
     def missing = fsr4Req.findAll { !new File(fsr4Root, it).isFile() }
     if (!missing.isEmpty()) {
         throw new GradleException("nxFsr4AssetsDir (${fsr4Root.path}) is missing required FSR 4 NPU file(s): ${missing.join(', ')}")
