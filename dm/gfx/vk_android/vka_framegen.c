@@ -13,6 +13,7 @@
 #include "vka.h"
 #include "vka_fgpost.h"
 #include "vka_fgnpace.h"
+#include "vka_fsr4_fg.h"
 #include "vk_android.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -880,6 +881,27 @@ static int mv_frame(uint64_t serial, const int *crop, double period, uint64_t fe
     return (int)ng;
 }
 
+// ---------- FSR 4 ML FG (vka_fsr4_fg.c; DM_FG_ENGINE=fsr4): the NPU generator, in the motion-vector engine's place ----------
+// Its own switch rather than the launcher's, until the launcher's frame generation choice has a third entry: read once, like the other two engines' picks
+static int fsr4_picked(void) {
+    static _Atomic int s = -1; int v = atomic_load(&s);
+    if (v >= 0) return v;
+    char b[32] = "";
+    v = vka_env_str("DM_FG_ENGINE", b, sizeof b) && !strcmp(b, "fsr4");
+    atomic_store(&s, v);
+    return v;
+}
+// The engine picked (the DLSS op takes the snapshots it splats) and its slots drained before a switch to another one
+static void fsr4_release(void) { vka_fsr4_fg_enable(0); vka_fsr4_fg_teardown(); }
+static int fsr4_frame(uint64_t serial, const int *crop, double period, uint64_t fence, int format, vka_img **gen, double *hold, double *out_period, double game_t, int mult, int target) {
+    int st = 0; char why[256] = "";
+    int ng = vka_fsr4_fg_frame(serial, crop, period, fence, format, mult, target, gen, hold, out_period, game_t, &st, why, sizeof why);
+    atomic_store(&g_state, st);
+    reason("%s", why[0] ? why : (st == 1 ? "generating (FSR 4 NPU 2x)" : "off"));
+    vka_fps_fg(st, ng + 1);
+    return ng;
+}
+
 // ---------- Both engines: the present's two calls ----------
 // The snapshots and op slots each finished submission read (vka_fgui.c, vka_fgmv.c pins), released without waiting: at the start of every frame and after the queue went idle
 void vka_fg_unpin_done(void) {
@@ -895,12 +917,20 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     if (vka_hung()) return 0;
     int on = atomic_load(&g_on) > 0, mult = atomic_load(&g_mult), target = atomic_load(&g_target), flow = atomic_load(&g_flow);
     if (!on) {
-        int was = N.used; lsfg_release(); mv_release(); vka_fgmv_teardown();
+        int was = N.used; lsfg_release(); mv_release(); vka_fgmv_teardown(); fsr4_release();
         if (was) VLOG("frame generation off");
         if (!lsfg_failed()) { atomic_store(&g_state, 0); reason("%s", "off"); }
         vka_fps_fg(lsfg_failed() ? -1 : 0, 1);
         return 0;
     }
+    // DM_FG_ENGINE=fsr4: AMD's FSR 4 ML frame generation on the phone's NPU (vka_fsr4_fg.c). It reads the motion vectors and depth the DLSS op snaps for it, so the
+    // flag goes up here, once, before its first frame; any other engine takes it down (the snapshots are the cut guard's then)
+    if (fsr4_picked()) {
+        lsfg_release(); mv_release(); vka_fgmv_teardown();
+        vka_fsr4_fg_enable(1);
+        return fsr4_frame(serial, crop, period, fence, format, gen, hold, out_period, game_t, mult, target);
+    }
+    vka_fsr4_fg_enable(0);
     // DM_FG_ENGINE=mv (or Native FG on a game with the fg_mv row): our own motion-vector generator (vka_fgmv.c) in LSFG's place, without the DLL; its self-test failing
     // keeps LSFG where the build has LSFG (without it: "not in this build" below, frame generation off). The other engine's slots are drained first
     int mv = vka_fgmv_engine();
