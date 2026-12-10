@@ -31,11 +31,11 @@ int main(void) {
     float scales[DMSH_VK_STAGE_BINDINGS * 2];
     uint64_t mask = vka_support_rect_scales(r, 4, 4, mock_rect, scales);
     assert(mask == ((1ull << 3) | (1ull << 35)));
-    assert(scales[3 * 2 + 0] == (1.0f / 1920.0f - 1.0f));
-    assert(scales[3 * 2 + 1] == (1.0f / 1080.0f - 1.0f));
+    assert(scales[3 * 2 + 0] == (1.0f / 1920.0f));
+    assert(scales[3 * 2 + 1] == (1.0f / 1080.0f));
     assert(scales[5 * 2 + 0] == 0.0f && scales[5 * 2 + 1] == 0.0f);
-    assert(scales[35 * 2 + 0] == (1.0f / 640.0f - 1.0f));
-    assert(scales[35 * 2 + 1] == (1.0f / 360.0f - 1.0f));
+    assert(scales[35 * 2 + 0] == (1.0f / 640.0f));
+    assert(scales[35 * 2 + 1] == (1.0f / 360.0f));
     assert(scales[7 * 2 + 0] == 0.0f && scales[7 * 2 + 1] == 0.0f);
 
     vka_res none[1];

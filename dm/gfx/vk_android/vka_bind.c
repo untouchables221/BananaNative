@@ -213,8 +213,8 @@ uint64_t vka_support_rect_scales(const vka_res *r, int n, int stage_range, vka_r
         if (rect_fn(r[i].tid, &w, &h) && w && h) {
             if (!mask) memset(out, 0, DMSH_VK_STAGE_BINDINGS * 2 * sizeof(float));
             uint32_t lb = (uint32_t)(r[i].binding - lo);
-            out[lb * 2 + 0] = 1.0f / (float)w - 1.0f;
-            out[lb * 2 + 1] = 1.0f / (float)h - 1.0f;
+            out[lb * 2 + 0] = 1.0f / (float)w;
+            out[lb * 2 + 1] = 1.0f / (float)h;
             mask |= 1ull << lb;
         }
     }

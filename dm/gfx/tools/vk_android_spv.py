@@ -1953,6 +1953,8 @@ def query_dim3(m, vids):
     return n
 
 
+OFFSET_LOWERED = 'dm_offset_lowered'   # the name of a sample's result whose register offset lower_sample_offsets moved into its coordinate (rect_coords)
+OFFSET_SIZE = 'dm_offset_size'   # the name of the size query lower_sample_offsets made for such a sample, whose components divide its offset (rect_coords)
 IMAGE_OPERAND_WORDS =[(0x01, 1), (0x02, 1), (0x04, 2), (0x08, 1), (0x10, 1), (0x20, 1), (0x40, 1), (0x80, 1)]   # Bias, Lod, Grad, ConstOffset, Offset, ConstOffsets, Sample, MinLod
 
 
@@ -1962,7 +1964,8 @@ def lower_sample_offsets(m):
     Adreno 840 has no maintenance8). The level: Lod's value; with Grad, level 0; else OpImageQueryLod's level plus Bias; rounded and clamped to the image's levels. Exact for a
     sample of one level (nearest or bilinear, the level an integer); between two levels the hardware shifts each level by the offset in its own texels, this by the rounded
     level's. Splatoon Raiders' Hoian_UBER pixel shaders (2063291119471f6a, 5e83c6d05463b8b5, ba504f7a86f86d0c): an offset the translator keeps in a Function variable that holds
-    a constant on the only path that samples. → whether a sample was changed"""
+    a constant on the only path that samples. Each lowered sample's result is named OFFSET_LOWERED, and the size query made for it OFFSET_SIZE, which rect_coords reads (the
+    name survives a re-parse of the module; rect_coords removes it). → whether a sample was changed"""
     OPS = {87: 5, 88: 5, 89: 6, 90: 6}   # opcode → the index of its image operands mask
     def todo_list(): return [k for k, x in enumerate(m.ins) if (x[0] & 0xffff) in OPS and len(x) > OPS[x[0] & 0xffff] and x[OPS[x[0] & 0xffff]] & 0x10]
     if not todo_list(): return False
@@ -1977,7 +1980,7 @@ def lower_sample_offsets(m):
     for x in m.ins:
         if len(x) >= 3 and x[1] in m.types: type_of[x[2]] = x[1]
     todo = todo_list()
-    lowered = {}
+    lowered, marked, sizes = {}, [], []
     for k in todo:
         x = m.ins[k]; op = x[0] & 0xffff; mi = OPS[op]; mask = x[mi]
         si, coord = x[3], x[4]
@@ -2003,6 +2006,7 @@ def lower_sample_offsets(m):
             level = em(OP_EXT_INST, i32, glsl, 45, em(110, i32, em(OP_EXT_INST, f32, glsl, 1, lv)), c0, top)   # SClamp(ConvertFToS(Round(lv)), 0, levels - 1)
         nq = n + arrayed
         size = em(103, ivec[nq], img, level)   # OpImageQuerySizeLod
+        sizes.append(size)
         off = x[pos[0x10]]
         ct = type_of[coord]; nc = m.types[ct][3] if m.op(ct) == OP_TYPE_VECTOR else 1
         comps = [em(OP_COMPOSITE_EXTRACT, f32, coord, c) for c in range(nc)] if nc > 1 else [coord]
@@ -2011,6 +2015,7 @@ def lower_sample_offsets(m):
             oc = off if n == 1 else em(OP_COMPOSITE_EXTRACT, i32, off, c)
             comps[c] = em(OP_FADD, f32, comps[c], em(136, f32, em(111, f32, oc), em(111, f32, sc)))   # + float(offset) / float(size)
         nco = comps[0] if nc == 1 else em(OP_COMPOSITE_CONSTRUCT, ct, *comps)
+        if nc > 1: marked.append(x[2])
         nm = mask & ~0x10
         y = x[:4] + [nco] + x[5:mi]
         if nm:
@@ -2022,6 +2027,9 @@ def lower_sample_offsets(m):
     if not lowered: return False
     out = []
     for k, x in enumerate(m.ins): out.extend(lowered.get(k, [x]))
+    name = lit_string(OFFSET_LOWERED); at = next(k for k, y in enumerate(out) if y[0] & 0xffff in (5, 6, 330, 71, 72, 73, 74, 75, 332, 5632, 5633) or 19 <= y[0] & 0xffff <= 59)   # the names' place: before any name, decoration or type
+    sname = lit_string(OFFSET_SIZE)
+    out[at:at] = [[(2 + len(name)) << 16 | OP_NAME, r, *name] for r in marked] + [[(2 + len(sname)) << 16 | OP_NAME, r, *sname] for r in sizes]
     m.ins = out; m.index()
     return True
 
@@ -2363,14 +2371,26 @@ def hmma_lds(m, keep=None):
     return calls
 
 
-_RECT_SAMPLE_OPS = {87, 88, 89, 90, 91, 92, 93, 94, 96, 97, 101, 305, 306, 307, 308, 309, 310, 311, 312, 314, 315}
+# OpImageSample*, gathers, OpImageQueryLod (105), sparse samples and gathers: the instructions that take a sampled image and a coordinate
+_RECT_SAMPLE_OPS = {87, 88, 89, 90, 91, 92, 93, 94, 96, 97, 105, 305, 306, 307, 308, 309, 310, 311, 312, 314, 315}
+_RECT_MASK_AT = {**{o: 5 for o in (87, 88, 91, 92, 305, 306, 309, 310)}, **{o: 6 for o in (89, 90, 93, 94, 307, 308, 311, 312, 96, 97, 314, 315)}}   # its image operands mask
 
 
 def rect_coords(m, rect_offset=1392):
-    """Branch-free normalization of 2D non-array non-MS set-0 texture samples using per-binding vec2 scale terms s = (1/width - 1, 1/height - 1) in support_buffer
-    at byte offset `rect_offset` (32 vec4s = 64 vec2s, zero elsewhere). Computes coord.xy = fma(coord.xy, s, coord.xy), leaving control flow untouched and returning
-    coord unchanged for non-RECTANGLE bindings. OpImageFetch / OpImageRead / OpImageWrite are untouched; shaders without matching 2D sample instructions are left
-    byte-identical. → number of sample instructions rewritten"""
+    """Branch-free normalization of 2D non-array non-MS set-0 texture samples using per-binding vec2 scales s = (1/width, 1/height) in support_buffer at byte offset
+    `rect_offset` (32 vec4s = 64 vec2s, zero elsewhere). With k = (s == 0 ? 1 : s) per component (the zero-filled buffer of a draw without RECTANGLE views is then 1), it
+    computes coord.xy = coord.xy * k, leaving control flow untouched; for non-RECTANGLE bindings that is a multiplication by 1. The reciprocal is stored as it is, not as
+    1/width - 1, whose float32 rounding would cost most of a texel at width 16,383. Explicit gradients (Grad) are texel-sized too: each becomes g * k. A sample whose register
+    offset lower_sample_offsets moved into its coordinate (its result named OFFSET_LOWERED; c + offset / size: normalized already) is fma(c.xy, k, (its two offset terms)): only the game's own c is scaled. c and the terms are read from the instructions lower_sample_offsets made (later passes
+    may have renamed them) and checked to be c's components plus float(offset) / float(size), each size that axis of a
+    size query named OFFSET_SIZE, the only one between the previous sample and this one (lower_sample_offsets names the query it makes for the sample); any other shape raises
+    ValueError rather than scale an offset twice. Constant offsets and gather offsets stay in texels, which the hardware applies after normalization (and after a projective
+    sample's division). OpImageFetch / OpImageRead / OpImageWrite are untouched; shaders without matching 2D sample instructions are left byte-identical (but for the
+    OFFSET_LOWERED and OFFSET_SIZE names, always removed). → number of sample instructions rewritten"""
+    lowered = {x[1] for x in m.ins if x[0] & 0xffff == OP_NAME and string_at(x, 2)[0] == OFFSET_LOWERED}
+    sized = {x[1] for x in m.ins if x[0] & 0xffff == OP_NAME and string_at(x, 2)[0] == OFFSET_SIZE}
+    if lowered or sized:
+        m.ins = [x for x in m.ins if not (x[0] & 0xffff == OP_NAME and string_at(x, 2)[0] in (OFFSET_LOWERED, OFFSET_SIZE))]; m.index()
     sb = next((v for v, (p, sc) in m.vars.items() if sc == SC_UNIFORM and m.names.get(v) == 'support_buffer'), None)
     if sb is None: return 0
     st = m.pointee(m.vars[sb][0])[1]
@@ -2401,6 +2421,46 @@ def rect_coords(m, rect_offset=1392):
             else:
                 return None
         return None
+
+    made = {}   # what a lowered coordinate is built of
+    if lowered:
+        for y in m.ins:
+            if y[0] & 0xffff in (OP_COMPOSITE_CONSTRUCT, OP_FADD, OP_COMPOSITE_EXTRACT, OP_FMUL, 136, 111, 100, 103): made[y[2]] = y   # (OpFDiv, OpConvertSToF, OpImage, OpImageQuerySizeLod)
+
+    window = {}   # a lowered sample's result → the ids defined between the previous sample (or its block's label) and it: where lower_sample_offsets put its size query
+    if lowered:
+        since = set()
+        for y in m.ins:
+            o = y[0] & 0xffff
+            if o == OP_LABEL or o in _RECT_SAMPLE_OPS or 87 <= o <= 94:
+                if 87 <= o <= 94 and y[2] in lowered: window[y[2]] = since
+                since = set()
+            elif len(y) > 2 and y[1] in m.types: since.add(y[2])
+        window = {k: sorted(v) for k, v in window.items()}
+
+    def own_coord(x):   # (the game's coordinate c, its x and y offset terms) of a sample lower_sample_offsets lowered, else (the coordinate, None)
+        coord = x[4]
+        if x[2] not in lowered: return coord, None
+        bad = ValueError(f'rect_coords: the coordinate of sample %{x[2]}, whose offset lower_sample_offsets moved into it, is no longer c + offset / size')
+        op = lambda i: made[i][0] & 0xffff if i in made else None
+        cons = made.get(coord); base = None; terms = []
+        if op(coord) != OP_COMPOSITE_CONSTRUCT or len(cons) < 5: raise bad
+        for c in (0, 1):
+            add = made.get(cons[3 + c])
+            if op(cons[3 + c]) != OP_FADD or op(add[3]) != OP_COMPOSITE_EXTRACT: raise bad
+            ex = made[add[3]]
+            if len(ex) != 5 or ex[4] != c or (base is not None and ex[3] != base): raise bad
+            base, t = ex[3], add[4]
+            d = t
+            if op(d) != 136 or op(made[d][3]) != 111 or op(made[d][4]) != 111: raise bad   # float(offset) / float(size)
+            sz = made[made[d][4]][3]   # the size: this axis of this sample's image's size query
+            if op(sz) == OP_COMPOSITE_EXTRACT:
+                if made[sz][4] != c: raise bad
+                sz = made[sz][3]
+            own = [i for i in window.get(x[2], ()) if i in sized]   # its own query: the one named size query made just before it
+            if op(sz) != 103 or op(made[sz][3]) != 100 or made[made[sz][3]][3] != x[3] or own != [sz]: raise bad
+            terms.append(t)
+        return base, terms
 
     hits = []
     for k, x in enumerate(m.ins):
@@ -2483,6 +2543,13 @@ def rect_coords(m, rect_offset=1392):
     c_member = m.add_const(i32, member_rect)
     for _, _, local_b in hits:
         m.add_const(i32, local_b >> 1)
+    bl = m.add_type(OP_TYPE_BOOL); v2b = m.add_type(OP_TYPE_VECTOR, bl, 2)
+    zero2, one2 = (m.add_const(f32, struct.unpack('<I', struct.pack('<f', v))[0]) for v in (0.0, 1.0))
+    def vec2_const(c):
+        for y in m.ins:
+            if y[0] & 0xffff == OP_CONSTANT_COMPOSITE and y[1] == v2f and y[3:] == [c, c]: return y[2]
+        r = m.new_id(); m._insert_decl([5 << 16 | OP_CONSTANT_COMPOSITE, v2f, r, c, c]); return r
+    zero2, one2 = vec2_const(zero2), vec2_const(one2)
 
     out = []
     count = 0
@@ -2492,29 +2559,45 @@ def rect_coords(m, rect_offset=1392):
             out.append(x)
             continue
         ct, local_b = info
-        coord = x[4]
+        coord = x[4]; own, terms = own_coord(x)
         c_idx = m.add_const(i32, local_b >> 1)
-        p, v4, sc = m.new_id(), m.new_id(), m.new_id()
+        p, v4, s2, z, sc = m.new_id(), m.new_id(), m.new_id(), m.new_id(), m.new_id()
         s0, s1 = (2, 3) if (local_b & 1) else (0, 1)
         out += [
             [6 << 16 | OP_ACCESS_CHAIN, pu_v4f, p, sb, c_member, c_idx],
             [4 << 16 | OP_LOAD, v4f, v4, p],
-            [7 << 16 | 79, v2f, sc, v4, v4, s0, s1],   # OpVectorShuffle
+            [7 << 16 | 79, v2f, s2, v4, v4, s0, s1],   # OpVectorShuffle: s
+            [5 << 16 | 180, v2b, z, s2, zero2],   # OpFOrdEqual: not a RECTANGLE binding
+            [6 << 16 | OP_SELECT, v2f, sc, z, one2, s2],   # k = s == 0 ? 1 : s
         ]
         nc = m.types[ct][3]
-        if nc == 2:
-            ncoord = m.new_id()
-            out.append([8 << 16 | OP_EXT_INST, v2f, ncoord, glsl, 50, coord, sc, coord])   # GLSL.std.450 Fma
+        def scaled(xy, oxy):   # xy * k, or fma(c.xy, k, the offset terms) for a lowered coordinate
+            r = m.new_id()
+            if terms is None: out.append([5 << 16 | OP_FMUL, v2f, r, xy, sc]); return r
+            d = m.new_id(); out.append([5 << 16 | OP_COMPOSITE_CONSTRUCT, v2f, d, *terms])
+            out.append([8 << 16 | OP_EXT_INST, v2f, r, glsl, 50, oxy, sc, d]); return r   # GLSL.std.450 Fma
+        if nc == 2 and terms is None:
+            ncoord = scaled(coord, None)
+        elif nc == 2:
+            ncoord = scaled(None, own) if m.types[type_of.get(own)][3:] == [2] else None
+            if ncoord is None:
+                oxy = m.new_id(); out.append([7 << 16 | 79, v2f, oxy, own, own, 0, 1]); ncoord = scaled(None, oxy)
         else:
-            xy, nxy, ncoord = m.new_id(), m.new_id(), m.new_id()
+            xy, ncoord = m.new_id(), m.new_id()
             rest_idx = list(range(4, 2 + nc))
-            out += [
-                [7 << 16 | 79, v2f, xy, coord, coord, 0, 1],
-                [8 << 16 | OP_EXT_INST, v2f, nxy, glsl, 50, xy, sc, xy],
-                [(5 + 2 + len(rest_idx)) << 16 | 79, ct, ncoord, nxy, coord, 0, 1, *rest_idx],
-            ]
+            out.append([7 << 16 | 79, v2f, xy, coord, coord, 0, 1])
+            if terms is not None: oxy = m.new_id(); out.append([7 << 16 | 79, v2f, oxy, own, own, 0, 1])
+            nxy = scaled(xy, oxy if terms is not None else None)
+            out.append([(5 + 2 + len(rest_idx)) << 16 | 79, ct, ncoord, nxy, coord, 0, 1, *rest_idx])
         new_x = list(x)
         new_x[4] = ncoord
+        mi = _RECT_MASK_AT.get(x[0] & 0xffff)
+        if mi is not None and len(x) > mi and x[mi] & 0x04:   # Grad: dx and dy in texels too
+            at = mi + 1 + sum(cnt for bit, cnt in IMAGE_OPERAND_WORDS if bit < 0x04 and x[mi] & bit)
+            for g in (at, at + 1):
+                gt = type_of.get(x[g])
+                if gt != v2f and not (gt and m.op(gt) == OP_TYPE_VECTOR and m.types[gt][2:] == [f32, 2]): raise ValueError(f'rect_coords: a gradient of sample %{x[2]} not a vec2')
+                ng = m.new_id(); out.append([5 << 16 | OP_FMUL, gt, ng, x[g], sc]); new_x[g] = ng   # g * k
         out.append(new_x)
         count += 1
 

@@ -101,6 +101,32 @@ class SampleOffsets(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertFalse(spv.lower_image_offsets(spv.Module(m.data())))   # nothing left to do
 
+    def test_grad_divides_by_level_zero(self):
+        """A sample with the game's own gradients: the offset is divided by level 0's size, whatever level the gradients select. Gradients that select level 4 of a
+        64x64 texture (a quarter of the texture per pixel) whose sampler clamps to level 0 sample level 0, where a one-texel offset must stay one texel (level 4's
+        size would make it 16); no level query is made for it"""
+        asm = ASM.replace('%b = OpImageSampleExplicitLod %v4f %sa %c3 Lod|Offset %f2 %off', '%b = OpImageSampleExplicitLod %v4f %sa %c3 Grad|Offset %g %g %off').replace(
+            '      %half = OpConstant %float 0.5\n', '      %half = OpConstant %float 0.5\n   %quarter = OpConstant %float 0.25\n').replace(
+            '         %c3 = OpCompositeConstruct %v3f %c %f2\n', '         %c3 = OpCompositeConstruct %v3f %c %f2\n          %g = OpCompositeConstruct %v2f %quarter %quarter\n')
+        self.assertIn('Grad|Offset %g %g', asm)
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); (d / 'a.spvasm').write_text(asm)
+            subprocess.run(['spirv-as', '--target-env', 'vulkan1.3', str(d / 'a.spvasm'), '-o', str(d / 'a.spv')], check=True)
+            m = spv.Module((d / 'a.spv').read_bytes())
+            self.assertTrue(spv.lower_image_offsets(m))
+            (d / 'b.spv').write_bytes(m.data())
+            r = subprocess.run(['spirv-val', '--target-env', 'vulkan1.3', str(d / 'b.spv')], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            by = {x[2]: x for x in m.ins if len(x) > 2 and x[1] in m.types}
+            grad = next(x for x in m.ins if x[0] & 0xffff == 88 and x[5] == 0x04)   # Grad stays, Offset goes
+            add = by[by[grad[4]][3]]   # the coordinate's x: c.x + float(offset.x) / float(size.x)
+            self.assertEqual(add[0] & 0xffff, spv.OP_FADD)
+            div = by[add[4]]
+            self.assertEqual(div[0] & 0xffff, 136)
+            size = by[by[by[div[4]][3]][3]]   # ConvertSToF(CompositeExtract(OpImageQuerySizeLod))
+            self.assertEqual(size[0] & 0xffff, 103)
+            self.assertEqual(m.consts.get(size[4]), (m.find_type(spv.OP_TYPE_INT, 32, 1), [0]), "the divisor is level 0's size")
+
 
 TXQ = '''
                OpCapability Shader
