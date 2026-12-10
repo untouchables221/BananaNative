@@ -542,7 +542,17 @@ void vka_enc_start(VkCommandBuffer cb) {
     extern int vka_gp_active;
     if (!VKA_ENV("DM_VK_ENC", 1) || vka_gp_active || vka_nan_on() || vka_texstats_on() || !up()) { atomic_store(&g_ecb, VK_NULL_HANDLE); return; }
     { int bt = VKA_ENV("DM_VK_ENC_BATCH", 4096); g_batch = bt < 0 ? 0 : bt > (1 << 20) ? (1 << 20) : (uint32_t)bt; }   // live: from this submission
-    { int us = VKA_ENV("DM_VK_ENC_SPIN", 200); atomic_store_explicit(&g_spin_ns, (uint64_t)(us < 0 ? 0 : us > 100000 ? 100000 : us) * 1000, memory_order_relaxed); }   // live: from this submission
+    {
+        int us = VKA_ENV("DM_VK_ENC_SPIN", -1);   // -1: chosen here; 0 / another value: as given
+        if (us < 0) {
+            float hr = 0.0f;
+            int th = vka_thermal_cached(&hr);   // cached for a second (vka_perf.c)
+            // A phone at LIGHT or with a headroom near 0.8 is short of power, not of latency: letting either thread spin would add CPU heat for a wake-up
+            // it can have from the futex, so the spin goes off and both wait on it
+            us = (th >= 1 || (hr == hr && hr >= 0.80f)) ? 0 : 200;
+        }
+        atomic_store_explicit(&g_spin_ns, (uint64_t)(us < 0 ? 0 : us > 100000 ? 100000 : us) * 1000, memory_order_relaxed);
+    }   // live: from this submission
     { int tb = VKA_ENV("DM_VK_ENC_TAIL", 16384); atomic_store_explicit(&g_tail_every, tb <= 0 ? 0 : tb > (1 << 20) ? (1u << 20) : (uint32_t)tb, memory_order_relaxed); }   // live: from this submission
     atomic_store(&g_ecb, cb);
 }

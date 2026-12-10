@@ -662,9 +662,17 @@ static long cpu_max_khz(int c) {
     FILE *f = fopen(path, "r"); long v = 0; if (f) { if (fscanf(f, "%ld", &v) != 1) v = 0; fclose(f); }
     return v;
 }
+// The cap the current governor state allows on that core (scaling_max_freq): below cpuinfo_max_freq it is what the thermal daemon or the core control has just imposed,
+// so the top cluster can be running slower than the middle one
+static long cpu_scale_max_khz(int c) {
+    char path[96]; snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_max_freq", c);
+    FILE *f = fopen(path, "r"); long v = 0; if (f) { if (fscanf(f, "%ld", &v) != 1) v = 0; fclose(f); }
+    return v;
+}
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
-    static cpu_set_t fast, mid; static int ready;
+    static cpu_set_t fast, mid, th_replay, th_other;
+    static int ready, distinct, mid_cnt, fast_cpu = -1, mid_cpu = -1, mid_hi_cpu = -1, was_th_fb;
     if (!ready) {
         int n = (int)sysconf(_SC_NPROCESSORS_CONF); if (n > CPU_SETSIZE) n = CPU_SETSIZE;
         long top = 0;
@@ -673,12 +681,48 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
         // Fast: the cores at the top clock. Middle: the others at 75 % of it or more (a mid cluster: 2.8 of 3.19 GHz on a Snapdragon 8 Gen 2, 3.53 of 4.32 on an
         // 8 Elite), never the small cores (1.8 of 2.8 on an older big.LITTLE). Without a middle group the encoder and the game share the fast cores
         CPU_ZERO(&fast); CPU_ZERO(&mid);
-        for (int c = 0; c < n; c++) { long k = cpu_max_khz(c); if (k == top) CPU_SET(c, &fast); else if (k * 4 >= top * 3) CPU_SET(c, &mid); }
+        for (int c = 0; c < n; c++) {
+            long k = cpu_max_khz(c);
+            if (k == top) { CPU_SET(c, &fast); if (fast_cpu < 0) fast_cpu = c; }
+            else if (k * 4 >= top * 3) { CPU_SET(c, &mid); if (mid_cpu < 0) mid_cpu = c; mid_hi_cpu = c; }
+        }
         if (!CPU_COUNT(&mid)) mid = fast;
+        distinct = !CPU_EQUAL(&mid, &fast);
+        mid_cnt = CPU_COUNT(&mid);
+        if (distinct && mid_cnt >= 4 && mid_hi_cpu >= 0) {   // a fallback for when the top cluster is held down: one mid core to itself, the rest for everything else
+            CPU_ZERO(&th_replay); CPU_SET(mid_hi_cpu, &th_replay);
+            th_other = mid;
+            CPU_CLR(mid_hi_cpu, &th_other);
+        }
         ready = 1;
         fprintf(stderr, "[nxlaunch] thread placement: the replay thread on %d core(s) at %ld MHz, the encoder and the game on %d%s\n",
-                CPU_COUNT(&fast), top / 1000, CPU_COUNT(&mid), CPU_EQUAL(&mid, &fast) ? " (the same: no middle cluster)" : "");
+                CPU_COUNT(&fast), top / 1000, CPU_COUNT(&mid), !distinct ? " (the same: no middle cluster)" : "");
     }
+    // The top cluster's cores are the fastest only while their cap is not held down. A phone at a thermal limit caps the fast cluster below the mid one, and the replay
+    // thread then waits on a core slower than the one the encoder has; move it to a mid core of its own until the cap recovers (90 % of the mid cap, not 75 %, so a
+    // reading near the boundary does not move it every call)
+    int use_fb = 0;
+    if (distinct && mid_cnt >= 4 && fast_cpu >= 0 && mid_cpu >= 0) {
+        long fcap = cpu_scale_max_khz(fast_cpu), mcap = cpu_scale_max_khz(mid_cpu);
+        if (fcap > 0 && mcap > 0) {
+            if (was_th_fb ? (fcap * 10 < mcap * 9) : (fcap * 4 < mcap * 3)) {
+                use_fb = 1;
+                if (!was_th_fb) {
+                    was_th_fb = 1;
+                    fprintf(stderr, "[nxlaunch] thread placement: fast cluster throttled (%ld < %ld MHz), moving vk-replay to dedicated mid core %d\n",
+                            fcap / 1000, mcap / 1000, mid_hi_cpu);
+                }
+            } else if (was_th_fb) {
+                was_th_fb = 0;
+                fprintf(stderr, "[nxlaunch] thread placement: fast cluster recovered (%ld >= 90%% of %ld MHz), restoring fast cores for vk-replay\n",
+                        fcap / 1000, mcap / 1000);
+            }
+        } else if (was_th_fb) {
+            was_th_fb = 0;
+        }
+    }
+    const cpu_set_t *replay_mask = use_fb ? &th_replay : &fast;
+    const cpu_set_t *other_mask = use_fb ? &th_other : &mid;
     DIR *d = opendir("/proc/self/task"); if (!d) return 0;
     int placed = 0; struct dirent *e;
     while ((e = readdir(d))) {
@@ -691,7 +735,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
         if (!g) continue;   // not a placed thread; looked at again next time (a thread may be renamed after it starts)
         // Checked every call, not once: the replay thread starts under the name of the game thread that made it, and Android resets every thread to all cores
         // when it moves the app between foreground and background
-        const cpu_set_t *to = g == 1 ? &fast : &mid; cpu_set_t cur;
+        const cpu_set_t *to = g == 1 ? replay_mask : other_mask; cpu_set_t cur;
         if (!sched_getaffinity(tid, sizeof cur, &cur) && CPU_EQUAL(&cur, to)) continue;
         if (!sched_setaffinity(tid, sizeof *to, to)) placed++;   // fails while a core is parked (core control at low load): the next call places it
     }
