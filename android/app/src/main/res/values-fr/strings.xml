@@ -268,6 +268,7 @@
     <string name="game_frame_generation_lsfg">Génération d\'images (LSFG)</string>
     <string name="game_fg_native">Native FG</string>
     <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_fsr4">FSR 4</string>
     <string name="game_fg_native_help">Génération d\'images intégrée pour les jeux qui fournissent vecteurs de mouvement et profondeur, avec une grande qualité d\'image. Les jeux non pris en charge utilisent toujours LSFG.</string>
     <string name="game_fg_native_help_no_lsfg">Génération d\'images intégrée pour les jeux qui fournissent vecteurs de mouvement et profondeur, avec une grande qualité d\'image. Les jeux non pris en charge n\'ont pas de génération d\'images : cette version compilée n\'inclut pas LSFG.</string>
     <string name="game_frames_per_game_frame">Images par image du jeu</string>

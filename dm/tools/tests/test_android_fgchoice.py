@@ -28,8 +28,9 @@ class Wiring(unittest.TestCase):
         l = (JAVA / 'Lsfg.java').read_text(encoding='utf-8')
         self.assertIn('FgChoice.pick(titleId, choice)', l)
         self.assertIn('"lsfg_quality", FgChoice.KEY}', l)                       # one of the game's frame generation settings (own / Use Settings' default)
-        self.assertIn('env.add("DM_FG_MENU=" + (nativeFg(c, titleId) ? "mv" : "lsfg"));', l)
-        self.assertIn('Native.frameGenEngine(nativeFg(c, titleId));', l)
+        self.assertIn('env.add("DM_FG_MENU=" + (eng == FgChoice.NATIVE ? "mv" : eng == FgChoice.FSR4 ? "fsr4" : "lsfg"));', l)
+        self.assertIn('if (on(c, titleId) && eng == FgChoice.FSR4) env.add("DM_FG_ENGINE=fsr4");', l)   # what the host's dispatch reads
+        self.assertIn('Native.frameGenEngine(eng == FgChoice.NATIVE ? 1 : eng == FgChoice.FSR4 ? 2 : 0);', l)
         self.assertIn('"lsfg_quality", "lsfg_engine", "custom_card"}', (JAVA / 'Prefs.java').read_text(encoding='utf-8'))   # Reset to defaults
         self.assertIn('Lsfg.overlayWord(ctx, game)', (JAVA / 'Overlay.java').read_text(encoding='utf-8'))
         self.assertIn('Lsfg.nativeFgLive(act, game())', (JAVA / 'SidePanel.java').read_text(encoding='utf-8'))   # the restart note: the game's own engine

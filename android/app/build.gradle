@@ -625,6 +625,7 @@ if (nxFsr4Npu) {
         }
         from(new File(fsr4Root, "v${nxFsr4HtpArch}")) {
             include 'nf4_k1h.bin', 'nf4up_k1h.bin'
+            include 'mlfi_s1.bin', 'mlfi_s3.bin'   // frame generation's graphs: optional (a pack without them upscales; the launcher offers that engine only where they are)
             into "v${nxFsr4HtpArch}"
         }
         from(new File(fsr4Root, 'adsp')) {

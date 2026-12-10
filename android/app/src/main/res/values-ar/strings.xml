@@ -271,6 +271,7 @@
     <string name="game_frame_generation_lsfg">توليد الإطارات (LSFG)</string>
     <string name="game_fg_native">Native FG</string>
     <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_fsr4">FSR 4</string>
     <string name="game_fg_native_help">توليد إطارات مدمج للألعاب التي توفّر متجهات الحركة والعمق، بجودة صورة عالية. الألعاب غير المدعومة تستخدم LSFG كالمعتاد.</string>
     <string name="game_fg_native_help_no_lsfg">توليد إطارات مدمج للألعاب التي توفّر متجهات الحركة والعمق، بجودة صورة عالية. الألعاب غير المدعومة بلا توليد إطارات: هذا الإصدار لا يتضمن LSFG.</string>
     <string name="game_frames_per_game_frame">إطارات لكل إطار من اللعبة</string>

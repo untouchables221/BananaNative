@@ -11,14 +11,14 @@ import java.util.List;
  * <pre>
  *   key                values                      written here
  *   lsfg(@id)          on/off (every build)        yes: Off writes false, an engine true
- *   lsfg_engine(@id)   0 LSFG, 1 Native FG         yes, with an engine (Off keeps the engine last picked); other values read as LSFG
+ *   lsfg_engine(@id)   0 LSFG, 1 Native FG, 2 FSR 4 yes, with an engine (Off keeps the engine last picked); other values read as LSFG
  *   fg_mode            0 Off, 1 Native FG, 2 LSFG  never (read only: the main screen's choice of earlier test builds, when no lsfg_engine is set)
  * </pre>
  */
 final class FgChoice {
     private FgChoice() {}
 
-    static final int OFF = -1, LSFG = 0, NATIVE = 1;   // the engines: nxhost_framegen_engine's true is Native FG
+    static final int OFF = -1, LSFG = 0, NATIVE = 1, FSR4 = 2;   // the engines: nxhost_framegen_engine's 0 LSFG, 1 Native FG, 2 FSR 4 (the NPU)
     static final String KEY = "lsfg_engine";
 
     /** One write to the settings file: put a boolean or an int */
@@ -28,10 +28,12 @@ final class FgChoice {
         @Override public String toString() { return key + "=" + value; }
     }
 
-    /** The engine (LSFG or NATIVE) of a game (titleId null: the main screen's default): its own, else the default, else an earlier build's fg_mode, else LSFG */
+    /** The engine (LSFG, NATIVE or FSR4) of a game (titleId null: the main screen's default): its own, else the default, else an earlier build's fg_mode, else LSFG.
+     *  What the build has is Lsfg's to say (a stored FSR4 in a build without its graphs reads LSFG there) */
     static int engine(OwnSetting.Store s, String titleId) {
         int old = s.has(KEY) || !s.has("fg_mode") ? LSFG : s.num("fg_mode", 0) == 1 ? NATIVE : LSFG;
-        return OwnSetting.num(s, KEY, titleId, old) == NATIVE ? NATIVE : LSFG;
+        int v = OwnSetting.num(s, KEY, titleId, old);
+        return v == NATIVE || v == FSR4 ? v : LSFG;
     }
     static boolean on(OwnSetting.Store s, String titleId) { return OwnSetting.bool(s, "lsfg", titleId, false); }
     /** OFF, or the engine */
@@ -41,7 +43,7 @@ final class FgChoice {
     static List<Op> pick(String titleId, int choice) {
         List<Op> ops = new ArrayList<>();
         ops.add(new Op(OwnSetting.key("lsfg", titleId), choice != OFF));
-        if (choice != OFF) ops.add(new Op(OwnSetting.key(KEY, titleId), choice == NATIVE ? NATIVE : LSFG));
+        if (choice != OFF) ops.add(new Op(OwnSetting.key(KEY, titleId), choice == NATIVE || choice == FSR4 ? choice : LSFG));
         return ops;
     }
 
@@ -49,9 +51,10 @@ final class FgChoice {
      *  host runs LSFG for ("Native FG is not available for this game: ...") reads LSFG */
     static String overlayWord(String status, int engine) {
         String st = status == null ? "" : status;
+        if (st.contains("FSR 4")) return "FSR4 FG";
         if (st.contains("Native FG is not available")) return "LSFG";
         if (st.contains("(Native FG)")) return "Native FG";
-        return engine == NATIVE ? "Native FG" : "LSFG";
+        return engine == FSR4 ? "FSR4 FG" : engine == NATIVE ? "Native FG" : "LSFG";
     }
 
     /** Native FG is running now: the host's status says it generates ("1 generating (Native FG)"), or it is on and not generating ("2 ...": a still picture, a map) with

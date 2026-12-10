@@ -231,7 +231,7 @@ final class Overlay {
         if (fps && fresh) line(s, String.format(Locale.ROOT, "%.1f ms", rate[2]));
         if (fps && (rate[3] == 1 || rate[3] == 2)) line(s, Lsfg.overlayWord(ctx, game));   // the engine that runs: Native FG or LSFG (the host's status, else the pick)
         if (cap != null) { line(s, "not generating"); line(s, cap); }   // two short lines: the block sits in the bar beside the picture
-        if (fps && rate[3] < 0) line(s, "no LSFG");
+        if (fps && rate[3] < 0) line(s, Lsfg.engine(ctx, game) == FgChoice.FSR4 ? "no FSR4-FG" : "no LSFG");
         if (gpu && fresh && rate[5] >= 0) line(s, String.format(Locale.ROOT, "GPU %.1f ms", rate[5]));
         if (cpu) caps(s);
         if (bat && batLevel >= 0)

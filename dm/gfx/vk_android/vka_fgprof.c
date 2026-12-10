@@ -82,13 +82,16 @@ const vka_fgprof *vka_fgprof_get(void) {
     return &g_prof;
 }
 
-// The launcher's live choice (the in-game panel): -1 none yet (DM_FG_MENU), 0 LSFG, 1 the motion-vector engine
+// The launcher's live choice (the in-game panel): -1 none yet (DM_FG_MENU), 0 LSFG, 1 the motion-vector engine, 2 FSR 4 ML frame generation (the Hexagon NPU)
 static _Atomic int g_menu = -1;
-__attribute__((visibility("default"))) void nxhost_framegen_engine(int mv) {
-    if (atomic_exchange(&g_menu, mv ? 1 : 0) == (mv ? 1 : 0)) return;
-    VLOG("frame generation: the launcher picks %s", mv ? "Native FG (the motion-vector engine)" : "LSFG");
+__attribute__((visibility("default"))) void nxhost_framegen_engine(int engine) {
+    engine = engine == 2 ? 2 : (engine ? 1 : 0);
+    if (atomic_exchange(&g_menu, engine) == engine) return;
+    VLOG("frame generation: the launcher picks %s", engine == 2 ? "FSR 4 (the NPU upscaler's frame generation)" : engine ? "Native FG (the motion-vector engine)" : "LSFG");
     atomic_fetch_add(&vka_env_gen, 1);   // (every switch's call site reads again: vka_fgmv.c keys)
 }
+// The launcher's live choice is FSR 4 (the dispatch in vka_framegen.c takes it before the other engines)
+int vka_fgprof_fsr4(void) { return atomic_load(&g_menu) == 2; }
 // Native FG on a game whose profile has no fg_mv row is LSFG (with the launcher's LSFG settings; off without Lossless.dll, vka_framegen.c): decided on the profile at
 // each choice (start, a live switch), never per frame. DM_FG_ENGINE=mv runs the engine on any game
 static _Atomic int g_fallback = -1;

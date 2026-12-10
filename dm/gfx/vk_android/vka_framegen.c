@@ -887,9 +887,8 @@ static int fsr4_picked(void) {
     static _Atomic int s = -1; int v = atomic_load(&s);
     if (v >= 0) return v;
     char b[32] = "";
-    v = vka_env_str("DM_FG_ENGINE", b, sizeof b) && !strcmp(b, "fsr4");
-    atomic_store(&s, v);
-    return v;
+    if (vka_env_str("DM_FG_ENGINE", b, sizeof b)) { v = !strcmp(b, "fsr4"); atomic_store(&s, v); return v; }
+    return vka_fgprof_fsr4();   // the launcher's choice (Frame generation: FSR 4), live from the in-game panel
 }
 // The engine picked (the DLSS op takes the snapshots it splats) and its slots drained before a switch to another one
 static void fsr4_release(void) { vka_fsr4_fg_enable(0); vka_fsr4_fg_teardown(); }

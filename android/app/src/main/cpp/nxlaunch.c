@@ -562,8 +562,8 @@ JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_frameGenSet(JNIEnv *env,
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_frameGenQuality(JNIEnv *env, jclass cls, jboolean quality) {
     (void)env; (void)cls; if (nxhost_framegen_quality) nxhost_framegen_quality(quality);
 }
-JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_frameGenEngine(JNIEnv *env, jclass cls, jboolean nativeFg) {
-    (void)env; (void)cls; if (nxhost_framegen_engine) nxhost_framegen_engine(nativeFg);
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_frameGenEngine(JNIEnv *env, jclass cls, jint engine) {
+    (void)env; (void)cls; if (nxhost_framegen_engine) nxhost_framegen_engine((int)engine);
 }
 JNIEXPORT jstring JNICALL Java_dev_nxnative_android_Native_frameGenStatus(JNIEnv *env, jclass cls) {
     (void)cls; char buf[300], out[320];

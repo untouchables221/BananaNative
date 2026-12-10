@@ -21,7 +21,7 @@ public final class FgChoiceJvmTest {
 
     public static void main(String[] args) {
         String g = "04007EF01F8AE000", o = "0100000000010000";
-        int L = FgChoice.LSFG, N = FgChoice.NATIVE, OFF = FgChoice.OFF;
+        int L = FgChoice.LSFG, N = FgChoice.NATIVE, OFF = FgChoice.OFF, FSR4 = FgChoice.FSR4;
 
         // nothing set: Off, the engine LSFG; an old "on" (lsfg true, no engine) reads as LSFG
         Mem s = new Mem();
@@ -40,7 +40,7 @@ public final class FgChoiceJvmTest {
         s.apply(FgChoice.pick(null, N));
         check(FgChoice.choice(s, o) == N && FgChoice.choice(s, g) == OFF, "the default's Native FG for a game without its own");
         // the writes: lsfg always, lsfg_engine with an engine
-        for (int pick : new int[] {OFF, N, L})
+        for (int pick : new int[] {OFF, N, L, FSR4})
             for (String id : new String[] {g, null}) {
                 List<FgChoice.Op> ops = FgChoice.pick(id, pick);
                 check(ops.size() == (pick == OFF ? 1 : 2), "write count");
@@ -55,7 +55,9 @@ public final class FgChoiceJvmTest {
         f.m.put("fg_mode", 1); f.m.put("lsfg_engine", L); check(FgChoice.engine(f, g) == L, "lsfg_engine before fg_mode");
         f.m.put("lsfg_engine@" + g, N); check(FgChoice.engine(f, g) == N && FgChoice.engine(f, o) == L, "a game's own engine");
         // a value this build does not know (another build's engine) reads as LSFG
-        Mem u = new Mem(); u.m.put("lsfg", true); u.m.put("lsfg_engine", 2);
+        Mem z = new Mem(); z.m.put("lsfg", true); z.m.put("lsfg_engine", FSR4);
+        check(FgChoice.choice(z, g) == FSR4, "FSR 4: the third engine");
+        Mem u = new Mem(); u.m.put("lsfg", true); u.m.put("lsfg_engine", 7);
         check(FgChoice.choice(u, g) == L, "an unknown engine: LSFG");
 
         // the overlay's word: the host's status, else the pick

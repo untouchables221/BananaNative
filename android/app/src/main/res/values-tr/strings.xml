@@ -267,6 +267,7 @@
     <string name="game_frame_generation_lsfg">Kare üretimi (LSFG)</string>
     <string name="game_fg_native">Native FG</string>
     <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_fsr4">FSR 4</string>
     <string name="game_fg_native_help">Hareket vektörleri ve derinlik sağlayan oyunlar için yerleşik kare üretimi, yüksek görüntü kalitesiyle. Desteklemeyen oyunlar LSFG kullanmaya devam eder.</string>
     <string name="game_fg_native_help_no_lsfg">Hareket vektörleri ve derinlik sağlayan oyunlar için yerleşik kare üretimi, yüksek görüntü kalitesiyle. Desteklemeyen oyunlarda kare üretimi yoktur: bu sürümde LSFG bulunmuyor.</string>
     <string name="game_frames_per_game_frame">Oyun karesi başına kare</string>

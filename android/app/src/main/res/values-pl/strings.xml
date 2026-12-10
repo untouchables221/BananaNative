@@ -269,6 +269,7 @@
     <string name="game_frame_generation_lsfg">Generowanie klatek (LSFG)</string>
     <string name="game_fg_native">Native FG</string>
     <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_fsr4">FSR 4</string>
     <string name="game_fg_native_help">Wbudowane generowanie klatek dla gier, które dostarczają wektory ruchu i głębię, z wysoką jakością obrazu. Gry bez obsługi nadal używają LSFG.</string>
     <string name="game_fg_native_help_no_lsfg">Wbudowane generowanie klatek dla gier, które dostarczają wektory ruchu i głębię, z wysoką jakością obrazu. Gry bez obsługi nie mają generowania klatek: ta wersja nie zawiera LSFG.</string>
     <string name="game_frames_per_game_frame">Klatek na klatkę gry</string>

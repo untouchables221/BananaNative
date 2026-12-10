@@ -266,6 +266,7 @@
     <string name="game_frame_generation_lsfg">插帧（LSFG）</string>
     <string name="game_fg_native">Native FG</string>
     <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_fsr4">FSR 4</string>
     <string name="game_fg_native_help">内置插帧，适用于提供运动矢量和深度的游戏，画质高。不支持的游戏仍使用 LSFG。</string>
     <string name="game_fg_native_help_no_lsfg">内置插帧，适用于提供运动矢量和深度的游戏，画质高。不支持的游戏没有插帧：此版本不包含 LSFG。</string>
     <string name="game_frames_per_game_frame">每个游戏帧生成的帧数</string>

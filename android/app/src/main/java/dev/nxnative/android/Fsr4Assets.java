@@ -38,6 +38,28 @@ final class Fsr4Assets {
         };
     }
 
+    /** The frame generation graphs a pack carries for its arch (mlfi: the ML frame interpolation contexts). A pack built without them still upscales: the frame
+     *  generation engine (FgChoice.FSR4) is offered in the launcher only where they are */
+    private static final String[] FG_FILES = {"mlfi_s1.bin", "mlfi_s3.bin"};
+
+    private static Boolean fgAvailable;
+
+    /** True when assets/fsr4/v&lt;arch&gt;/ carries the FSR 4 ML frame generation graphs */
+    static boolean hasFrameGen(Context ctx) {
+        if (!BuildConfig.NX_FSR4_NPU) return false;
+        if (fgAvailable != null) return fgAvailable;
+        AssetManager am = ctx.getAssets();
+        String a = BuildConfig.NX_FSR4_HTP_ARCH;
+        boolean ok = true;
+        for (String f : FG_FILES) if (!hasAsset(am, "fsr4/v" + a + "/" + f)) { ok = false; break; }
+        fgAvailable = ok;
+        return ok;
+    }
+
+    private static boolean hasAsset(AssetManager am, String path) {
+        try (InputStream in = am.open(path)) { return in.read() >= 0; } catch (IOException e) { return false; }
+    }
+
     static void prepare(Context ctx, List<String> env, List<String> notes) {
         if (!BuildConfig.NX_FSR4_NPU) return;
         String[] files = files();

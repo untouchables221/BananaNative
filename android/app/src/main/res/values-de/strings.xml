@@ -267,6 +267,7 @@
     <string name="game_frame_generation_lsfg">Frame Generation (LSFG)</string>
     <string name="game_fg_native">Native FG</string>
     <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_fsr4">FSR 4</string>
     <string name="game_fg_native_help">Eingebaute Frame Generation für Spiele, die Bewegungsvektoren und Tiefe liefern, mit hoher Bildqualität. Spiele ohne Unterstützung nutzen weiterhin LSFG.</string>
     <string name="game_fg_native_help_no_lsfg">Eingebaute Frame Generation für Spiele, die Bewegungsvektoren und Tiefe liefern, mit hoher Bildqualität. Spiele ohne Unterstützung haben keine Frame Generation: Dieser Build enthält kein LSFG.</string>
     <string name="game_frames_per_game_frame">Bilder pro Spielbild</string>

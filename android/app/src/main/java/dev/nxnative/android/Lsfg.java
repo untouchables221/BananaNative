@@ -65,8 +65,15 @@ final class Lsfg {
     private static int num(Context c, String k, String titleId, int d) { return OwnSetting.num(Prefs.store(prefs(c)), k, titleId, d); }
     static boolean on(Context c) { return on(c, null); }
     static boolean on(Context c, String titleId) { return bool(c, "lsfg", titleId, false); }
-    /** The engine (FgChoice.LSFG or NATIVE) and the choice (FgChoice.OFF or the engine) of a game; titleId null: the main screen's default */
-    static int engine(Context c, String titleId) { return BuildConfig.NX_LSFG ? FgChoice.engine(Prefs.store(prefs(c)), titleId) : FgChoice.NATIVE; }
+    /** The engine (FgChoice.LSFG, NATIVE or FSR4) and the choice (FgChoice.OFF or the engine) of a game; titleId null: the main screen's default. A build without
+     *  the FSR 4 graphs runs LSFG where one was picked (the setting stays, for that build) */
+    static int engine(Context c, String titleId) {
+        if (!BuildConfig.NX_LSFG) return Fsr4Assets.hasFrameGen(c) ? FgChoice.FSR4 : FgChoice.NATIVE;
+        int e = FgChoice.engine(Prefs.store(prefs(c)), titleId);
+        return e == FgChoice.FSR4 && !Fsr4Assets.hasFrameGen(c) ? FgChoice.LSFG : e;
+    }
+    /** True when this build ships a frame generation engine: LSFG, or the FSR 4 NPU graphs in assets/fsr4/v<arch>/ */
+    static boolean available(Context c) { return BuildConfig.NX_LSFG || Fsr4Assets.hasFrameGen(c); }
     static int choice(Context c, String titleId) { int ch = FgChoice.choice(Prefs.store(prefs(c)), titleId); return ch == FgChoice.OFF ? ch : engine(c, titleId); }
     static boolean nativeFg(Context c, String titleId) { return engine(c, titleId) == FgChoice.NATIVE; }
     /** The player picks Off or an engine (titleId null: the main screen's default; FgChoice.pick says what is written), in one commit */
@@ -94,6 +101,7 @@ final class Lsfg {
     /** A row's value: Off, Native FG, or On with LSFG's multiplier (or the target rate) */
     static String label(Context c, String titleId) {
         if (!on(c, titleId)) return Tx.s(R.string.game_off);
+        if (engine(c, titleId) == FgChoice.FSR4) return Tx.s(R.string.game_fg_fsr4);
         if (nativeFg(c, titleId)) return Tx.s(R.string.game_fg_native);
         int t = target(c, titleId);
         return t > 0 ? Tx.s(R.string.game_lsfg_on_target, t) : Tx.s(R.string.home_on_multiplier, multiplier(c, titleId));
@@ -158,8 +166,10 @@ final class Lsfg {
     static void env(Context c, List<String> env, String titleId) {
         File dll = BuildConfig.NX_LSFG ? find(c) : null;   // no DLL is looked for in a build without LSFG
         if (dll != null) env.add("DM_LSFG_DLL=" + dll.getPath());
+        int eng = engine(c, titleId);
         env.add("DM_LSFG=" + (on(c, titleId) ? 1 : 0));
-        env.add("DM_FG_MENU=" + (nativeFg(c, titleId) ? "mv" : "lsfg"));
+        env.add("DM_FG_MENU=" + (eng == FgChoice.NATIVE ? "mv" : eng == FgChoice.FSR4 ? "fsr4" : "lsfg"));
+        if (on(c, titleId) && eng == FgChoice.FSR4) env.add("DM_FG_ENGINE=fsr4");   // what vka_framegen.c's dispatch reads (DM_FG_MENU stays the launcher's word)
         env.add("DM_LSFG_MULT=" + multiplier(c, titleId));   // LSFG's settings also with Native FG (its fallback); the motion-vector engine keeps its own 2x at the fixed rate
         env.add("DM_LSFG_TARGET=" + target(c, titleId));
         env.add("DM_LSFG_FLOW=" + flow(c, titleId));
@@ -197,18 +207,23 @@ final class Lsfg {
         TextView help = new TextView(c), st = new TextView(c);
         Runnable vis = () -> { int ch = choice(c, titleId); opts.setVisibility(ch == FgChoice.LSFG ? View.VISIBLE : View.GONE); fixed.setVisibility(target(c, titleId) == 0 ? View.VISIBLE : View.GONE);
                                help.setVisibility(ch == FgChoice.NATIVE ? View.VISIBLE : View.GONE); st.setVisibility(ch != FgChoice.OFF ? View.VISIBLE : View.GONE); };
-        if (BuildConfig.NX_LSFG)
-            box.addView(choice(c, new int[]{FgChoice.OFF, FgChoice.NATIVE, FgChoice.LSFG}, choice(c, titleId),
-                               new String[]{Tx.s(R.string.game_off), Tx.s(R.string.game_fg_native), Tx.s(R.string.game_fg_lsfg)}, v -> { pick(c, titleId, v); vis.run(); apply.run(); }));
-        else {   // Native FG only (it has no GPL code); LSFG named as not in this build
-            box.addView(choice(c, new int[]{FgChoice.OFF, FgChoice.NATIVE}, choice(c, titleId),
-                               new String[]{Tx.s(R.string.game_off), Tx.s(R.string.game_fg_native)}, v -> { pick(c, titleId, v); vis.run(); apply.run(); }));
+        boolean fsr4 = Fsr4Assets.hasFrameGen(c);   // the FSR 4 NPU graphs (assets/fsr4/v<arch>): the engine is offered only where its assets are
+        if (BuildConfig.NX_LSFG) {   // every engine this build has, one choice
+            int[] eg = fsr4 ? new int[]{FgChoice.OFF, FgChoice.NATIVE, FgChoice.LSFG, FgChoice.FSR4} : new int[]{FgChoice.OFF, FgChoice.NATIVE, FgChoice.LSFG};
+            String[] en = fsr4 ? new String[]{Tx.s(R.string.game_off), Tx.s(R.string.game_fg_native), Tx.s(R.string.game_fg_lsfg), Tx.s(R.string.game_fg_fsr4)}
+                               : new String[]{Tx.s(R.string.game_off), Tx.s(R.string.game_fg_native), Tx.s(R.string.game_fg_lsfg)};
+            box.addView(choice(c, eg, choice(c, titleId), en, v -> { pick(c, titleId, v); vis.run(); apply.run(); }));
+        } else {   // Native FG and FSR 4 (neither has GPL code); LSFG named as not in this build
+            int[] eg = fsr4 ? new int[]{FgChoice.OFF, FgChoice.NATIVE, FgChoice.FSR4} : new int[]{FgChoice.OFF, FgChoice.NATIVE};
+            String[] en = fsr4 ? new String[]{Tx.s(R.string.game_off), Tx.s(R.string.game_fg_native), Tx.s(R.string.game_fg_fsr4)}
+                               : new String[]{Tx.s(R.string.game_off), Tx.s(R.string.game_fg_native)};
+            box.addView(choice(c, eg, choice(c, titleId), en, v -> { pick(c, titleId, v); vis.run(); apply.run(); }));
             TextView no = new TextView(c); no.setText(Tx.s(R.string.game_fg_lsfg) + ": " + Tx.s(R.string.game_not_in_this_build_built)); no.setTextSize(12); box.addView(no);
         }
         help.setText(Tx.s(BuildConfig.NX_LSFG ? R.string.game_fg_native_help : R.string.game_fg_native_help_no_lsfg));   // without LSFG a game without support has none
         help.setTextSize(12);
         box.addView(help);
-        st.setText(BuildConfig.NX_LSFG ? status : "");   // the DLL's place means nothing without LSFG (the in-game panel puts the host's status here)
+        st.setText(available(c) ? status : "");   // the DLL's place means nothing without LSFG (the in-game panel puts the host's status here)
         st.setTextSize(12);
         box.addView(st);
         TextView l0 = new TextView(c); l0.setText(Tx.s(R.string.game_frame_generation_lsfg)); l0.setPadding(0, 12, 0, 0); opts.addView(l0);   // LSFG's own options
@@ -237,7 +252,9 @@ final class Lsfg {
 
     /** The running game's settings to the host (its own, else the main screen's) */
     static void push(Context c, String titleId) {   // also the choice, and LSFG's settings with Native FG too (the host decides on the game's profile whether it runs the engine or LSFG)
-        Native.frameGenQuality(quality(c, titleId)); Native.frameGenEngine(nativeFg(c, titleId)); Native.frameGenSet(on(c, titleId), multiplier(c, titleId), target(c, titleId), flow(c, titleId));
+        int eng = engine(c, titleId);
+        Native.frameGenQuality(quality(c, titleId)); Native.frameGenEngine(eng == FgChoice.NATIVE ? 1 : eng == FgChoice.FSR4 ? 2 : 0);
+        Native.frameGenSet(on(c, titleId), multiplier(c, titleId), target(c, titleId), flow(c, titleId));
     }
     /** The overlay's word for the engine that runs (FgChoice.overlayWord: the host's status, else the pick) */
     static String overlayWord(Context c, String titleId) { return FgChoice.overlayWord(Native.frameGenStatus(), engine(c, titleId)); }

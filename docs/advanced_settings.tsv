@@ -659,6 +659,9 @@ DM_VK_FSR3_RESET	developer	Diagnostics			text			both
 DM_VK_FSR3_SHARP	developer	Graphics			text			both							
 DM_VK_FSR3_WAVE	developer	Diagnostics			text		1 (quad shuffles) with Turnip, 0 with other drivers	both							
 DM_VK_FSR4_CIVAC	advanced	Graphics	NPU flush	The NPU mode costs more than its profile says: this drops the CPU flush around each exchange	choice	auto=;on=1;off=0	On (off only when the buffer's memory type is host-coherent)	both	Off where the memory is not coherent gives a smeared or frozen picture						
+DM_VK_FSR4_FG_DUMP	developer	Diagnostics			text			both							
+DM_VK_FSR4_FG_GAMEMV	developer	Graphics			text			both							
+DM_VK_FSR4_FG_LOG	developer	Diagnostics			text			both							
 DM_VK_FSR4_JX	developer	Diagnostics			text			both							
 DM_VK_FSR4_JY	developer	Diagnostics			text			both							
 DM_VK_FSR4_LOG	developer	Diagnostics			text			both							
