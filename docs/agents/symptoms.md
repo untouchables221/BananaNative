@@ -766,6 +766,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 ## Native FG: frame generation from the game's own motion vectors and depth
 
 - (Android) with Native FG on, Fire Emblem: Fortune's Weave's battle cursor (the yellow diamond and its glow) is missing in every generated frame, or shows two half-bright glows, while the camera follows the cursor at speed (zoomed in, fast pan). Real frames are correct; with the camera orbiting the cursor it is correct. → [The battle cursor vanishes or doubles in generated frames](../reference/frame-generation.md#the-battle-cursor-vanishes-or-doubles-in-generated-frames)
+- (Android) with frame generation on, a game held at 30 fps runs 15 fps and presents 30 — no gain at all — while the GPU stays at the same load; a 60 fps game runs 30. Seen with both engines, FSR 4's generator and LSFG, on the Lenovo Legion Y700 Gen 5 (SM8850P) over 1920x1080, 2026-12-11. → [A game frame loses half its rate with frame generation on](../reference/frame-generation.md#a-game-frame-loses-half-its-rate-with-frame-generation-on)
 
 ## NVN objects
 

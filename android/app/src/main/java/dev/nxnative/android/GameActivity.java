@@ -1979,16 +1979,21 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private int modePinned, modeTries, modeLastHz, modeWant;   // the mode this window asks for (0: none); retries since the last resume / surface / rate; the refresh last logged; the rate they are for
     private final Runnable modeTick = this::modeTick;
     private void modeKick() { modeTries = 0; modeLastHz = 0; ui.removeCallbacks(modeTick); ui.postDelayed(modeTick, 300); }
-    /** The supported mode at the current mode's resolution whose refresh is the lowest whole multiple (1 %) of want fps; null when none */
+    /** The supported mode at the current mode's resolution whose refresh is the lowest whole multiple (1 %) of want fps, with room for frame generation's frames: a mode
+     *  one multiple leaves the panel exactly full, and a game frame that presents twice then waits a whole cycle (30 fps presented at 60 Hz came out at 15 fps on the
+     *  Lenovo Legion Y700, 2026-12-11); the lowest multiple without that room is the fallback, and null when none */
     static Display.Mode modeFor(Display.Mode[] modes, Display.Mode cur, int want) {
-        Display.Mode best = null;
+        Display.Mode best = null, any = null;
         if (modes == null || cur == null || want <= 0) return null;
         for (Display.Mode m : modes) {
             if (m.getPhysicalWidth() != cur.getPhysicalWidth() || m.getPhysicalHeight() != cur.getPhysicalHeight() || !multipleOf(m.getRefreshRate(), want)) continue;
-            if (best == null || m.getRefreshRate() < best.getRefreshRate()) best = m;
+            if (roomFor(m.getRefreshRate(), want) && (best == null || m.getRefreshRate() < best.getRefreshRate())) best = m;
+            if (any == null || m.getRefreshRate() < any.getRefreshRate()) any = m;
         }
-        return best;
+        return best != null ? best : any;
     }
+    /** Frame generation fills the panel's refreshes: a refresh exactly at the rate it presents leaves no room for jitter, so a mode with at least one more */
+    static boolean roomFor(float hz, int fps) { return hz >= fps * 1.98f; }
     /** hz is a whole multiple (1, 2, 3...) of fps, within 1 %: frame generation's refresh cap has room for its frames */
     static boolean multipleOf(float hz, int fps) { float r = hz / fps; int k = Math.round(r); return k >= 1 && Math.abs(r - k) <= 0.01f * k; }
     private void modeAsk(int id) {
@@ -2020,7 +2025,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             Native.note("[nxlaunch] display mode: no mode at " + want + " fps or a multiple of it at this resolution; the display is at " + hz + " Hz");
         }
         if (hz > 0 && hz != modeLastHz) {
-            boolean ok = multipleOf(dispRate[1], want);
+            boolean ok = roomFor(dispRate[1], want);   // the refreshes the frames need, not a whole multiple of them: a panel that stays at 165 under 60 has room
             if (ok && modeLastHz > 0) Native.note("[nxlaunch] display mode: the swapchain is at " + hz + " Hz, frame generation at " + want + " fps has its refreshes");
             if (!ok && modeTries < MODE_TRIES) {   // not followed (yet): asked again, mode and surface rate, up to MODE_TRIES times
                 modeTries++;

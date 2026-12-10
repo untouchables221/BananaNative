@@ -95,6 +95,13 @@ A game with a profile never needs the DLL. `DM_FG_ENGINE=mv` forces the engine o
 - **Fix:** `fg_feature stfix` (`DM_FG_MV_STFIX`): the static pass also takes the unwarped blend where A(q) - C(q - v) and C(q) - A(q + v) are both above 12 luma and alike, both samples unoccluded, eroded by a 3x3 min. Off by default in the core; the game's profile turns it on.
 - **Found on:** Fire Emblem: Fortune's Weave on the AYN Thor (Adreno 740) and the OnePlus Pad 3, 2026-11-22: in a battle zoomed in, a fast left pan, 0 cursor pixels in 8 of 8 generated frames before. Not fixed: the cursor over a wall or a rock.
 
+### A game frame loses half its rate with frame generation on
+
+- **Symptom:** (Android) with frame generation on, a game held at 30 fps runs 15 fps and presents 30 — no gain at all — while the GPU stays at the same load; a 60 fps game runs 30. Seen with both engines, FSR 4's generator and LSFG, on the Lenovo Legion Y700 Gen 5 (SM8850P) over 1920x1080, 2026-12-11.
+- **Cause:** the launcher asks the display for the lowest mode whose refresh is a whole multiple of the rate frame generation presents at (`GameActivity.modeFor`), and for 60 fps that is the 60 Hz mode. The panel is then exactly as full as the frames make it: the game asks for present interval 2 (30 fps at 60 Hz) and every game frame presents twice, so one refresh of hitch costs it a whole cycle and its rate halves. `vka_framegen.c`'s cap cannot help — the game's 33.3 ms period is two refreshes of 60 Hz, so one generated frame is exactly what fits there.
+- **Fix:** the mode asked for keeps room for the frames. `modeFor` takes the lowest multiple with at least twice the presentation rate (60 fps on this panel: its 120 Hz mode), and a panel that stays where it is accepted when it gives that room (`roomFor`), so one that will not change (165 Hz, no whole multiple) does not spend the retries.
+- **Found on:** Fire Emblem: Fortune's Weave on the Lenovo Legion Y700 Gen 5, 2026-12-11, one scene at 1920x1080, the host's own pace line: generation off, 30.0 fps and 30 presented at a 30 Hz panel (GPU busy p50 10.5-11.6 ms); on, 15.0 fps and 30 presented at a 60 Hz panel (11.2-11.9 ms); LSFG on the same build, 15.0 and 30.0. After the fix, 30.1 fps and 60.2 presented with FSR 4's generator (S1 4.29 ms, S3 1.96 ms, wall 10.25 ms, `gamemv=1 ui=1 cut=1`) and 30.2 and 30.2 with generation off.
+
 ## Profile rows (`game.tsv`)
 One value a row; `game.py` validates them (`fg_rows`) and writes `DM_GAME_FG_*` macros into `game_profile.h`. A game with no `fg_*` row gets no macros and the core defaults.
 
