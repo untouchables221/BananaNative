@@ -11,30 +11,36 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 
-/** Unpacks opt-in FSR 4.1.1 + QNN HTP v81 NPU assets into filesDir when BuildConfig.NX_FSR4_NPU is enabled. */
+/** Unpacks opt-in FSR 4.1.1 + QNN HTP NPU assets into filesDir when BuildConfig.NX_FSR4_NPU is enabled. */
 final class Fsr4Assets {
     private Fsr4Assets() {}
 
-    private static final String[] FILES = {
-        "1080/performance/pass-00.spv",
-        "1080/performance/pass-01-npu.spv",
-        "1080/performance/pass-28.spv",
-        "1080/performance/initializers.bin",
-        "1080/ultraperf/pass-00.spv",
-        "1080/ultraperf/pass-01-npu.spv",
-        "1080/ultraperf/pass-28.spv",
-        "1080/ultraperf/initializers.bin",
-        "v81/nf4_k1h.bin",
-        "v81/nf4up_k1h.bin",
-        "adsp/libQnnHtpV81.so",
-        "adsp/libQnnHtpV81Skel.so",
-        "adsp/libQairtHtpV81Skel.so",
-        "adsp/libqnnhtpv81.cat",
-        "adsp/libqairthtpv81.cat",
-    };
+    // The pack is for one Hexagon arch: its graphs sit under v<NN>/ and its ADSP libraries are libQnnHtpV<NN>*.so (BuildConfig.NX_FSR4_HTP_ARCH, -PnxFsr4HtpArch).
+    // The host refuses a phone of another arch before it loads any of it (vka_fsr4_qnn.c htp_arch_ok).
+    private static String[] files() {
+        String a = BuildConfig.NX_FSR4_HTP_ARCH;
+        return new String[] {
+            "1080/performance/pass-00.spv",
+            "1080/performance/pass-01-npu.spv",
+            "1080/performance/pass-28.spv",
+            "1080/performance/initializers.bin",
+            "1080/ultraperf/pass-00.spv",
+            "1080/ultraperf/pass-01-npu.spv",
+            "1080/ultraperf/pass-28.spv",
+            "1080/ultraperf/initializers.bin",
+            "v" + a + "/nf4_k1h.bin",
+            "v" + a + "/nf4up_k1h.bin",
+            "adsp/libQnnHtpV" + a + ".so",
+            "adsp/libQnnHtpV" + a + "Skel.so",
+            "adsp/libQairtHtpV" + a + "Skel.so",
+            "adsp/libqnnhtpv" + a + ".cat",
+            "adsp/libqairthtpv" + a + ".cat",
+        };
+    }
 
     static void prepare(Context ctx, List<String> env, List<String> notes) {
         if (!BuildConfig.NX_FSR4_NPU) return;
+        String[] files = files();
         File root = new File(ctx.getFilesDir(), "fsr4");
         File stamp = new File(root, ".stamp");
         String tag = Prefs.buildTag(ctx);
@@ -42,7 +48,7 @@ final class Fsr4Assets {
         try {
             if (stamp.isFile() && new String(Files.readAllBytes(stamp.toPath()), StandardCharsets.UTF_8).equals(tag)) {
                 ready = true;
-                for (String rel : FILES) {
+                for (String rel : files) {
                     if (!new File(root, rel).isFile()) { ready = false; break; }
                 }
             }
@@ -51,7 +57,7 @@ final class Fsr4Assets {
         if (!ready) {
             AssetManager am = ctx.getAssets();
             byte[] buf = new byte[65536];
-            for (String rel : FILES) {
+            for (String rel : files) {
                 File dst = new File(root, rel);
                 File parent = dst.getParentFile();
                 if (parent != null && !parent.exists() && !parent.mkdirs()) {

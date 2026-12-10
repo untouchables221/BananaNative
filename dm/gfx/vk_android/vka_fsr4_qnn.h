@@ -13,6 +13,12 @@ enum {
     VKA_FSR4_PRESET_ULTRAPERF = 1,
 };
 
+// The Hexagon arch this build's graphs, skels and libQnnHtp*.so are for: the asset pack's <vNN>/ directory and the ADSP library names both say it. CMake sets it from
+// -DNX_FSR4_HTP_ARCH (the APK build takes it from -PnxFsr4HtpArch, android/README.md "FSR 4 NPU"); vka_fsr4_qnn.c refuses a phone whose own arch is another one.
+#ifndef NX_FSR4_HTP_ARCH_NUM
+#define NX_FSR4_HTP_ARCH_NUM 81
+#endif
+
 typedef struct vka_fsr4_qnn vka_fsr4_qnn;
 
 vka_fsr4_qnn *vka_fsr4_qnn_init(const char *fsr4_dir, int preset, const char *power_mode);

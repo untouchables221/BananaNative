@@ -770,6 +770,7 @@
         <item>FSR 1 (nítido, rápido)</item>
         <item>Bilinear (mais rápido, mais suave)</item>
         <item>FSR 3.1 (nítido, estável)</item>
+        <item>FSR 4 (NPU)</item>
     </string-array>
     <string-array name="arr_screen_scale">
         <item>Vizinho mais próximo</item>

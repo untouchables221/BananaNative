@@ -90,6 +90,37 @@ static void civac_range(const void *ptr, size_t bytes, size_t line) {
 #endif
 }
 
+// The Hexagon the build's HTP graphs and skels are for (NX_FSR4_HTP_ARCH_NUM, CMake -DNX_FSR4_HTP_ARCH), against the one this phone has. A graph built for another
+// arch loads into a skel of the wrong version and fails deep inside QNN with a code that says nothing about the real cause, so the mismatch is refused here, once,
+// with both numbers. soc_id is what the SoC reports, mapped to the arch its HTP cores are: the 8 Gen 2 family is v73, 8 Gen 3 v75, 8 Elite v79, 8 Elite Gen 5 v81.
+static int soc_htp_arch(int soc_id) {
+    switch (soc_id) {
+    case 519: case 536: case 603: return 73;
+    case 557: case 577: case 657: case 658: case 682: return 75;
+    case 618: case 639: case 706: return 79;
+    case 660: case 661: return 81;
+    default: return 0;
+    }
+}
+
+static int device_soc_id(void) {
+    FILE *f = fopen("/sys/devices/soc0/soc_id", "re");
+    if (!f) return -1;
+    int id = -1;
+    if (fscanf(f, "%d", &id) != 1) id = -1;
+    fclose(f);
+    return id;
+}
+
+// An unknown SoC goes through (its own failure is then honest about what it is); a known one of another arch does not. The one step the HTP allows: v73 skels and
+// graphs on v75 silicon, which is what the SM8650 phones were run with.
+static int htp_arch_ok(int dev_arch) {
+    if (dev_arch <= 0) return 1;
+    if (dev_arch == NX_FSR4_HTP_ARCH_NUM) return 1;
+    if (dev_arch == 75 && NX_FSR4_HTP_ARCH_NUM == 73) return 1;
+    return 0;
+}
+
 static void qnn_log_cb(const char *fmt, uint32_t level, uint64_t ts, va_list args) {
     (void)ts;
     if (!fmt) return;
@@ -102,17 +133,6 @@ static void qnn_log_cb(const char *fmt, uint32_t level, uint64_t ts, va_list arg
     while (n > 0 && (msg[n - 1] == '\n' || msg[n - 1] == '\r')) msg[--n] = 0;
     if (level <= QNN_LOG_LEVEL_ERROR) VRED("QNN: %s", msg);
     else VLOG("QNN: %s", msg);
-}
-
-static void ensure_adsp_path(const char *fsr4_dir) {
-    char adsp[600];
-    snprintf(adsp, sizeof adsp, "%s/adsp", fsr4_dir);
-    const char *cur = getenv("ADSP_LIBRARY_PATH");
-    if (cur && strstr(cur, adsp)) return;
-    char next[1024];
-    if (cur && *cur) snprintf(next, sizeof next, "%s;%s", adsp, cur);
-    else snprintf(next, sizeof next, "%s;/vendor/dsp/cdsp;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp", adsp);
-    setenv("ADSP_LIBRARY_PATH", next, 1);
 }
 
 static void request_unsigned_pd(vka_fsr4_qnn *q) {
@@ -128,32 +148,15 @@ static void request_unsigned_pd(vka_fsr4_qnn *q) {
     if (rc != 0) VLOG("FSR4 NPU: remote_handle_control unsigned PD returned %d (continuing)", rc);
 }
 
-static int extract_ahb_dmabuf(vka_fsr4_qnn *q, uint64_t min_bytes) {
-    pfn_ahb_get_native_handle get_nh = (pfn_ahb_get_native_handle)dlsym(RTLD_DEFAULT, "AHardwareBuffer_getNativeHandle");
-    if (!get_nh) {
-        q->lib_nativewin = dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
-        if (q->lib_nativewin) get_nh = (pfn_ahb_get_native_handle)dlsym(q->lib_nativewin, "AHardwareBuffer_getNativeHandle");
-    }
-    if (get_nh) {
-        const fsr4_native_handle *nh = get_nh(q->ahb);
-        if (nh && nh->numFds > 0 && nh->numFds <= 32) {
-            for (int i = 0; i < nh->numFds; i++) {
-                int f = nh->data[i];
-                if (f < 0) continue;
-                off_t sz = lseek(f, 0, SEEK_END);
-                if (sz >= 0) lseek(f, 0, SEEK_SET);
-                if (sz >= (off_t)min_bytes) {
-                    int dupfd = dup(f);
-                    if (dupfd >= 0) return dupfd;
-                }
-            }
-        }
-    }
+// The AHardwareBuffer's dmabuf, through the public path first: AHardwareBuffer_sendHandleToUnixSocket is the documented way to get the handle out (a socketpair, one
+// SCM_RIGHTS message), and it is what every other QNN client here uses. AHardwareBuffer_getNativeHandle reads the private struct instead and is not in the NDK's
+// stable surface, so it is the fallback, for a libnativewindow that hides the socket call. The fd kept is the one whose lseek size covers the buffer.
+static int ahb_dmabuf_from_socket(vka_fsr4_qnn *q, uint64_t min_bytes) {
     int sv[2] = {-1, -1};
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) return -1;
     int s = AHardwareBuffer_sendHandleToUnixSocket(q->ahb, sv[0]);
     if (s != 0) { close(sv[0]); close(sv[1]); return -1; }
-    char payload[256], cbuf[CMSG_SPACE(sizeof(int) * 16)];
+    char payload[256] = {0}, cbuf[CMSG_SPACE(sizeof(int) * 16)];
     struct iovec iov = {payload, sizeof payload};
     struct msghdr msg;
     memset(&msg, 0, sizeof msg);
@@ -179,6 +182,36 @@ static int extract_ahb_dmabuf(vka_fsr4_qnn *q, uint64_t min_bytes) {
         }
     }
     return out_fd;
+}
+
+static int ahb_dmabuf_from_native_handle(vka_fsr4_qnn *q, uint64_t min_bytes) {
+    pfn_ahb_get_native_handle get_nh = (pfn_ahb_get_native_handle)dlsym(RTLD_DEFAULT, "AHardwareBuffer_getNativeHandle");
+    if (!get_nh) {
+        q->lib_nativewin = dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
+        if (q->lib_nativewin) get_nh = (pfn_ahb_get_native_handle)dlsym(q->lib_nativewin, "AHardwareBuffer_getNativeHandle");
+    }
+    if (!get_nh) return -1;
+    const fsr4_native_handle *nh = get_nh(q->ahb);
+    if (!nh || nh->numFds <= 0 || nh->numFds > 32) return -1;
+    for (int i = 0; i < nh->numFds; i++) {
+        int f = nh->data[i];
+        if (f < 0) continue;
+        off_t sz = lseek(f, 0, SEEK_END);
+        if (sz >= 0) lseek(f, 0, SEEK_SET);
+        if (sz >= (off_t)min_bytes) {
+            int dupfd = dup(f);
+            if (dupfd >= 0) return dupfd;
+        }
+    }
+    return -1;
+}
+
+static int extract_ahb_dmabuf(vka_fsr4_qnn *q, uint64_t min_bytes) {
+    int fd = ahb_dmabuf_from_socket(q, min_bytes);
+    if (fd >= 0) return fd;
+    fd = ahb_dmabuf_from_native_handle(q, min_bytes);
+    if (fd < 0) VRED_ONCE("FSR4 NPU: neither sendHandleToUnixSocket nor getNativeHandle gave a %u B dmabuf", (unsigned)VKA_FSR4_AHB_BYTES);
+    return fd;
 }
 
 static int apply_power_profile(vka_fsr4_qnn *q, const char *mode) {
@@ -349,9 +382,11 @@ static int load_preset_locked(vka_fsr4_qnn *q, int preset) {
     qnn_preset *p = &q->presets[preset];
     if (p->ready) return 1;
 
-    const char *file = (preset == VKA_FSR4_PRESET_ULTRAPERF) ? "v81/nf4up_k1h.bin" : "v81/nf4_k1h.bin";
+    char archdir[8];
+    snprintf(archdir, sizeof archdir, "v%d", NX_FSR4_HTP_ARCH_NUM);
+    const char *file = (preset == VKA_FSR4_PRESET_ULTRAPERF) ? "nf4up_k1h.bin" : "nf4_k1h.bin";
     char path[600];
-    snprintf(path, sizeof path, "%s/%s", q->dir, file);
+    snprintf(path, sizeof path, "%s/%s/%s", q->dir, archdir, file);
     size_t bin_sz = 0;
     uint8_t *bin = read_bin_file(path, &bin_sz);
     if (!bin) {
@@ -490,7 +525,16 @@ vka_fsr4_qnn *vka_fsr4_qnn_init(const char *fsr4_dir, int preset, const char *po
     snprintf(q->dir, sizeof q->dir, "%s", fsr4_dir);
     snprintf(q->power_mode, sizeof q->power_mode, "%s", (power_mode && *power_mode) ? power_mode : "turbo");
 
-    ensure_adsp_path(fsr4_dir);
+    int soc = device_soc_id();
+    int dev_arch = soc_htp_arch(soc);
+    if (!htp_arch_ok(dev_arch)) {
+        VRED_ONCE("FSR4 NPU: this phone's HTP is v%d (soc_id %d) and these graphs and skels are v%d: NPU off, FSR 3.1 and the earlier modes still run",
+                  dev_arch, soc, NX_FSR4_HTP_ARCH_NUM);
+        vka_fsr4_qnn_free(q);
+        return NULL;
+    }
+    VLOG("FSR4 NPU: HTP v%d on soc_id %d, graphs v%d", dev_arch > 0 ? dev_arch : 0, soc, NX_FSR4_HTP_ARCH_NUM);
+
     request_unsigned_pd(q);
 
     AHardwareBuffer_Desc desc;

@@ -84,6 +84,9 @@ file(GLOB GFX_C CONFIGURE_DEPENDS ${GFX}/*.c ${GFX}/nvn/*.c ${GFX}/tex/*.c ${GFX
 # (android/README.md, android/NOTICE.md). -DNX_LSFG=OFF (Gradle -PnxLsfg=false) leaves it out: the rest of nxnative is MIT, and vka_framegen.c then still has Native FG (its own MIT pacer, vka_fgnpace.h) and reports LSFG as "not in this build"
 option(NX_LSFG "Lossless Scaling frame generation (GPL-3.0-or-later)" ON)
 option(NX_FSR4_NPU "AMD FSR 4.1.1 INT8 on Qualcomm HTP NPU (prebuilt opt-in)" OFF)
+# The Hexagon arch the asset pack's <vNN>/ graphs, skels and libQnnHtp*.so are for (73, 75, 79, 81; -PnxFsr4HtpArch in the APK build). The host refuses a phone whose
+# own arch is another one, so a pack built for one silicon does not load into another's skel and fail there (vka_fsr4_qnn.c htp_arch_ok)
+set(NX_FSR4_HTP_ARCH "81" CACHE STRING "Hexagon arch the FSR 4 NPU assets are for (73, 75, 79, 81)")
 if(NX_LSFG)
   file(GLOB LSFG_C CONFIGURE_DEPENDS ${GFX}/vk_android/lsfg/*.c)
   list(APPEND GFX_C ${LSFG_C})
@@ -129,7 +132,7 @@ function(nxhost_add tgt game)
   add_dependencies(${tgt} ${tgt}_seed nx_gsr2_convert)
   target_include_directories(${tgt} PRIVATE ${GEN} ${GEN}/${game} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
   # DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (dm/host/nup_image.h)
-  target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD NX_ONLINE=1 NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG> $<$<BOOL:${NX_FSR4_NPU}>:NX_FSR4_NPU>)
+  target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD NX_ONLINE=1 NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG> $<$<BOOL:${NX_FSR4_NPU}>:NX_FSR4_NPU> $<$<BOOL:${NX_FSR4_NPU}>:NX_FSR4_HTP_ARCH_NUM=${NX_FSR4_HTP_ARCH}>)
   # As the Mac host (-O1 -g -Wall -Wno-unused-function). Hidden visibility: the assembly reaches C symbols with adrp, which a shared library allows only for symbols it binds itself
   # -Wno-format: the host prints uint64_t with %ll* (unsigned long long on Darwin, unsigned long on Linux: the same 64 bits)
   target_compile_options(${tgt} PRIVATE -O1 -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)

@@ -438,6 +438,19 @@ static int f4_ready(int initial_preset) {
     F.zc_buf.addr = vk.vkGetBufferDeviceAddress(V.dev, &bdi);
     F.zc_buf.size = VKA_FSR4_AHB_BYTES;
 
+    // The CPU and the HTP read what the GPU wrote through the dmabuf, not through vkMapMemory: the release at the end of the SR dispatch (buf_foreign_bar2 to
+    // VK_QUEUE_FAMILY_FOREIGN_EXT) is what makes those writes visible outside the device, and vka_fsr4_qnn.c flushes its own writes with `dc civac` around them. A memory type
+    // without VK_MEMORY_PROPERTY_HOST_COHERENT_BIT is not a fault (Adreno's device-local types are that), but it is the one thing to know when a phone shows a wrong picture
+    // with the NPU on: the release and the civac are then the whole flush. Print the type once, so the line is in the log before anyone has to ask.
+    {
+        VkMemoryPropertyFlags mf = mt < V.memp.memoryTypeCount ? V.memp.memoryTypes[mt].propertyFlags : 0;
+        VLOG("FSR4 NPU: zero-copy AHB in memory type %u (%u B, %u type bits): host_coherent=%d host_visible=%d device_local=%d",
+             mt, (unsigned)ap.allocationSize, ap.memoryTypeBits,
+             !!(mf & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT), !!(mf & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT), !!(mf & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT));
+        if (!(mf & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+            VLOG_ONCE("FSR4 NPU: that type is not host-coherent; the queue-family release and the CPU's dc civac are the whole flush between the GPU and the HTP");
+    }
+
     VkSamplerCreateInfo si = {
         VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
         .magFilter = VK_FILTER_LINEAR, .minFilter = VK_FILTER_LINEAR, .mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR,
@@ -573,7 +586,12 @@ int vka_dlss_fsr4(VkCommandBuffer *cbp, vka_img *src, VkFormat sfmt, vka_img *ds
     const p_copy_t2t *c = &o->c;
     const NVNcopyRegion *s = &c->sr, *d = &c->dr;
     uint32_t rw = (uint32_t)s->width, rh = (uint32_t)s->height, ow = (uint32_t)d->width, oh = (uint32_t)d->height;
-    if (ow != F4_UW || oh != F4_UH) return 0;
+    if (ow != F4_UW || oh != F4_UH) {
+        // The passes' SPIR-V and the NPU graphs are built for one output size, 1920x1080 (F4_UW x F4_UH, the Vela shader provenance in docs/reference/rendering.md): another
+        // output size does not run the same graph smaller, the game gets FSR 3.1 instead. Say it once with both sizes, so a title at e.g. 2560x1440 is not a mystery.
+        VLOG_ONCE("FSR4 NPU: output %ux%u, but the passes and graphs are built for %ux%u: this game runs FSR 3.1, not FSR 4", ow, oh, F4_UW, F4_UH);
+        return 0;
+    }
     if (s->xoffset || s->yoffset || rw != src->w || rh != src->h || depth->w != rw || depth->h != rh || motion->w != rw || motion->h != rh ||
         rw < 320u || rh < 180u || rw > F4_UW || rh > F4_UH ||
         src->aspect != VK_IMAGE_ASPECT_COLOR_BIT || dst->aspect != VK_IMAGE_ASPECT_COLOR_BIT || !(depth->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) ||

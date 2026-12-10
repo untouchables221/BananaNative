@@ -55,6 +55,12 @@ def dirty = gitOut(['status', '--porcelain', '--untracked-files=no']) ? '+dirty'
 def nxLsfg = providers.gradleProperty('nxLsfg').getOrElse('true') != 'false'
 def nxFsr4Npu = providers.gradleProperty('nxFsr4Npu').getOrElse('false') == 'true'
 def nxFsr4AssetsDir = providers.gradleProperty('nxFsr4AssetsDir').orElse(providers.environmentVariable('NX_FSR4_ASSETS_DIR')).getOrNull()
+// The Hexagon arch the FSR 4 NPU asset pack is for (73, 75, 79, 81; the pack's <vNN>/ graphs, adsp/libQnnHtpV<NN>*.so and the host's NX_FSR4_HTP_ARCH_NUM). A
+// pack of one arch does not run on another's HTP core: the host says so once and leaves the NPU off (vka_fsr4_qnn.c htp_arch_ok, android/README.md "FSR 4 NPU")
+def nxFsr4HtpArch = providers.gradleProperty('nxFsr4HtpArch').getOrElse('81')
+if (!(nxFsr4HtpArch in ['73', '75', '79', '81'])) {
+    throw new GradleException("-PnxFsr4HtpArch must be 73, 75, 79 or 81 (the Hexagon arch the FSR 4 NPU graphs and skels are for), not ${nxFsr4HtpArch}")
+}
 // Preparing the game on the phone (android/ONDEVICE.md): "+ Add game" on a dump without a usable pack offers Prepare, which runs PackService (a foreground service
 // in :pack) with the embedded packer: CPython 3.14 with the repository's tools, the translator (libdmsh_xlate.so) and SPIRV-Tools (libSPIRV-Tools-shared.so). Part of
 // every APK (test and play). -PnxPackStage=<android/ondevice/build.sh work dir>/stage (or NX_PACK_STAGE) names the native side's stage; -PnxPackEngine=fake builds a
@@ -316,6 +322,7 @@ android {
         buildConfigField 'String', 'NX_MOVED_TO', "\"${nxMovedTo}\""
         buildConfigField 'boolean', 'NX_LSFG', "$nxLsfg"
         buildConfigField 'boolean', 'NX_FSR4_NPU', "$nxFsr4Npu"
+        buildConfigField 'String', 'NX_FSR4_HTP_ARCH', "\"$nxFsr4HtpArch\""
         manifestPlaceholders = [extractNativeLibs: nxFsr4Npu ? 'true' : 'false']
         buildConfigField 'int', 'NX_MIN_SDK', "$nxMinSdk"
         // The play app and the release behave alike (saves/<id>, the user's build tag, no test switches); every other app is a test app
@@ -342,7 +349,7 @@ android {
         buildConfigField 'String', 'NX_REWRITER', "\"$nxRewriter\""
         externalNativeBuild {
             cmake {
-                arguments "-DNX_GAMES=${nxGames.join(',')}", '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}", "-DNX_FSR4_NPU=${nxFsr4Npu ? 'ON' : 'OFF'}"
+                arguments "-DNX_GAMES=${nxGames.join(',')}", '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}", "-DNX_FSR4_NPU=${nxFsr4Npu ? 'ON' : 'OFF'}", "-DNX_FSR4_HTP_ARCH=${nxFsr4HtpArch}"
                 // a host and its shim per game, then the custom GPU drivers' loader and hooks (DM_VK_DRIVER)
                 targets(*(nxGames.collectMany { ["nxhost_$it".toString(), "nxlaunch_$it".toString()] } + ['nxadreno', 'hook_impl', 'main_hook', 'nxpack_decoder']))
             }
@@ -573,13 +580,13 @@ if (nxPackEngine == 'native') {
 
 if (nxFsr4Npu) {
     if (!nxFsr4AssetsDir) {
-        throw new GradleException('FSR 4 NPU build (-PnxFsr4Npu=true) requires -PnxFsr4AssetsDir=<dir> (or NX_FSR4_ASSETS_DIR) holding jni/arm64-v8a/, 1080/{performance,ultraperf}/, v81/, adsp/; pass -PnxFsr4Npu=false to build without NPU assets')
+        throw new GradleException("FSR 4 NPU build (-PnxFsr4Npu=true) requires -PnxFsr4AssetsDir=<dir> (or NX_FSR4_ASSETS_DIR) holding jni/arm64-v8a/, 1080/{performance,ultraperf}/, v${nxFsr4HtpArch}/, adsp/; pass -PnxFsr4Npu=false to build without NPU assets")
     }
     def fsr4Root = file(nxFsr4AssetsDir)
     def fsr4Req = [
         'jni/arm64-v8a/libQnnHtp.so',
-        'jni/arm64-v8a/libQnnHtpV81Stub.so',
-        'jni/arm64-v8a/libQairtHtpV81Stub.so',
+        "jni/arm64-v8a/libQnnHtpV${nxFsr4HtpArch}Stub.so",
+        "jni/arm64-v8a/libQairtHtpV${nxFsr4HtpArch}Stub.so",
         'jni/arm64-v8a/libQnnSystem.so',
         '1080/performance/pass-00.spv',
         '1080/performance/pass-01-npu.spv',
@@ -589,13 +596,13 @@ if (nxFsr4Npu) {
         '1080/ultraperf/pass-01-npu.spv',
         '1080/ultraperf/pass-28.spv',
         '1080/ultraperf/initializers.bin',
-        'v81/nf4_k1h.bin',
-        'v81/nf4up_k1h.bin',
-        'adsp/libQnnHtpV81.so',
-        'adsp/libQnnHtpV81Skel.so',
-        'adsp/libQairtHtpV81Skel.so',
-        'adsp/libqnnhtpv81.cat',
-        'adsp/libqairthtpv81.cat',
+        "v${nxFsr4HtpArch}/nf4_k1h.bin",
+        "v${nxFsr4HtpArch}/nf4up_k1h.bin",
+        "adsp/libQnnHtpV${nxFsr4HtpArch}.so",
+        "adsp/libQnnHtpV${nxFsr4HtpArch}Skel.so",
+        "adsp/libQairtHtpV${nxFsr4HtpArch}Skel.so",
+        "adsp/libqnnhtpv${nxFsr4HtpArch}.cat",
+        "adsp/libqairthtpv${nxFsr4HtpArch}.cat",
     ]
     def missing = fsr4Req.findAll { !new File(fsr4Root, it).isFile() }
     if (!missing.isEmpty()) {
@@ -604,7 +611,7 @@ if (nxFsr4Npu) {
     def nxFsr4Out = layout.buildDirectory.dir('generated/nxfsr4')
     def nxFsr4Jni = tasks.register('nxFsr4Jni', Sync) {
         from(new File(fsr4Root, 'jni/arm64-v8a')) {
-            include 'libQnnHtp.so', 'libQnnHtpV81Stub.so', 'libQairtHtpV81Stub.so', 'libQnnSystem.so'
+            include 'libQnnHtp.so', "libQnnHtpV${nxFsr4HtpArch}Stub.so", "libQairtHtpV${nxFsr4HtpArch}Stub.so", 'libQnnSystem.so'
         }
         into nxFsr4Out.map { it.dir('jni/arm64-v8a') }
     }
@@ -615,12 +622,12 @@ if (nxFsr4Npu) {
             include 'ultraperf/pass-00.spv', 'ultraperf/pass-01-npu.spv', 'ultraperf/pass-28.spv', 'ultraperf/initializers.bin'
             into '1080'
         }
-        from(new File(fsr4Root, 'v81')) {
+        from(new File(fsr4Root, "v${nxFsr4HtpArch}")) {
             include 'nf4_k1h.bin', 'nf4up_k1h.bin'
-            into 'v81'
+            into "v${nxFsr4HtpArch}"
         }
         from(new File(fsr4Root, 'adsp')) {
-            include 'libQnnHtpV81.so', 'libQnnHtpV81Skel.so', 'libQairtHtpV81Skel.so', 'libqnnhtpv81.cat', 'libqairthtpv81.cat'
+            include "libQnnHtpV${nxFsr4HtpArch}.so", "libQnnHtpV${nxFsr4HtpArch}Skel.so", "libQairtHtpV${nxFsr4HtpArch}Skel.so", "libqnnhtpv${nxFsr4HtpArch}.cat", "libqairthtpv${nxFsr4HtpArch}.cat"
             into 'adsp'
         }
     }

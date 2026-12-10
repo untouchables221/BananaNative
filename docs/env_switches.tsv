@@ -150,7 +150,7 @@ DM_FPS_TARGET	player	Frame-rate cap: `30` or `60`, or `0` for the game's own lim
 DM_FS	diagnostic	When set, logs file opens, paths not found or not mounted, and a read summary every 64 MiB or 1000 reads
 DM_FSLOG	diagnostic	`=<file>` writes one TSV line per ReadFile: seconds since boot, guest path, offset, length and guest buffer address
 DM_FSLOG_HASH	diagnostic	With `DM_FSLOG`, adds a column with the FNV-1a 64 hash of the bytes read
-DM_FSR4_DIR	path	`=<folder>` (Android, restart) unpacked FSR 4.1.1 SPIR-V passes (`1080/{performance,ultraperf}/`), HTP v81 graphs (`v81/`) and DSP skels (`adsp/`) used when built with `NX_FSR4_NPU`
+DM_FSR4_DIR	path	`=<folder>` (Android, restart) unpacked FSR 4.1.1 SPIR-V passes (`1080/{performance,ultraperf}/`), HTP graphs (`v<NN>/` for the Hexagon arch of the pack, `-PnxFsr4HtpArch`) and DSP skels (`adsp/`) used when built with `NX_FSR4_NPU`; the launcher sets it to the folder it unpacks
 DM_FULLSCREEN	player	`1` (any value but `0`) starts the Mac window in fullscreen; `0` or unset, a window. The Mac settings window's Display mode
 DM_GAME	switch	Selects the game profile (a title ID under `dm/games` or `DM_GAMES_DIR`) for the Python tools and the rewriter; there is no default
 DM_GAMES_DIR	path	Profile folders outside the repository, separated by `os.pathsep` (`:`; `;` on Windows), searched after `dm/games`; the NSP script points it at a provisional or derived profile
@@ -661,7 +661,7 @@ DM_VK_FSR4_JY	diagnostic	see DM_VK_FSR4_JX
 DM_VK_FSR4_LOG	diagnostic	`1` (Android, live, off) logs per-frame FSR 4.1.1 Vulkan/HTP timing in `vka_fsr4.c` live, and enables QNN `INFO` log level when set at startup
 DM_VK_FSR4_MX	diagnostic	see DM_VK_FSR4_JX
 DM_VK_FSR4_MY	diagnostic	see DM_VK_FSR4_JX
-DM_VK_FSR4_POWER	switch	`=turbo|burst|balanced|low` (Android, restart, default `turbo`; `nom` accepted as alias for `balanced`) HTP v81 DCVS + HMX voltage corner vote for FSR 4.1.1 NPU execution (`vka_fsr4_qnn.c`)
+DM_VK_FSR4_POWER	switch	`=turbo|burst|balanced|low` (Android, restart, default `turbo`; `nom` accepted as alias for `balanced`) HTP DCVS + HMX voltage corner vote for FSR 4.1.1 NPU execution (`vka_fsr4_qnn.c`)
 DM_VK_FSR4_PRESET	switch	`=performance|ultraperf|auto` (Android, live, default `auto`) selects the FSR 4.1.1 NPU quality preset (`auto` chooses `ultraperf` when upscale ratio >= 2.5x, i.e. `rw <= 768` for 1080p output, else `performance`)
 DM_VK_FSR4_RESET	diagnostic	`1` (Android, live, 0) resets FSR 4.1.1 temporal history on every frame
 DM_VK_FSR_SHARP	player	`=<stops>` (Android, live, 0.25) `DM_VK_FSR`'s RCAS sharpening in stops: 0 is the strongest, each stop halves it (AMD's scale, `FsrRcasCon`)
