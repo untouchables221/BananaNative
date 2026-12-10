@@ -27,7 +27,7 @@ Both go through `vka_fsr4_qnn.c`: a QNN backend (`libQnnHtp.so`), a context per 
 
 **Fix:** `DM_VK_FSR4_CIVAC` (`auto` by default: clean when the buffer says it is not coherent, always with `1`, never with `0`). Logged once per session with the decision and the reason.
 
-**Found on:** Fire Emblem: Fortune's Weave, [its note](../../../dm/games/04007EF01F8AE000/README.md).
+**Found on:** Fire Emblem: Fortune's Weave, [its note](../../dm/games/04007EF01F8AE000/README.md).
 
 ## The fd's lifetime
 
@@ -41,6 +41,8 @@ Both go through `vka_fsr4_qnn.c`: a QNN backend (`libQnnHtp.so`), a context per 
 
 The upscaler op takes a depth and a motion-vector snapshot per frame (`vka_fgui.c`); the frame generator interpolates between two of them on the NPU and hands the result back as a generated image, at one generated frame a game frame. The launcher's third engine (`FgChoice.FSR4`) selects it; a build without `mlfi_s1.bin` and `mlfi_s3.bin` does not offer it (`Fsr4Assets.hasFrameGen`).
 
+Found on the SM8850 (FEFW at 1920x1080): both graphs load and the chain reports `chain ready for 1920x1080 (2x ML interpolation)`; a generated frame costs S1 4.25 ms and S3 2.00 ms of HTP inside 13.9-16.3 ms of wall, and 47-55 game fps became 95-99 presented. The frame line's `gamemv=0 depth=0 ui=0` says the game's motion vectors and its depth were not in the call even though the upscaler had taken a depth snapshot (`fg depth: first depth snapshot: 960x540 VkFormat 126 flags 0x2000000a (inverted=1)`), so the wiring from the snapshot to the generator is open, and the wall includes the copies between the AHB ring and the images.
+
 ## Switches
 
 | Switch | Meaning |
@@ -49,7 +51,6 @@ The upscaler op takes a depth and a motion-vector snapshot per frame (`vka_fgui.
 | `DM_FG_ENGINE=fsr4` | the frame generation engine (else the launcher's row) |
 | `DM_VK_FSR4_LOG` | one line a session: the arch, the graphs, the session's status |
 | `DM_VK_FSR4_CIVAC` | `auto`, `1`, `0`: the cache maintenance around each handover |
-| `DM_VK_FSR4_ASYNC` | run the NPU's execute off the render thread |
 | `DM_VK_FSR4_FG_LOG`, `DM_VK_FSR4_FG_DUMP` | the frame generator's lines, and its output images dumped |
 | `DM_VK_FSR4_FG_GAMEMV` | `0`: generate without the game's own motion vectors |
 
