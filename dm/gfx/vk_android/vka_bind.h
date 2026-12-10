@@ -80,3 +80,28 @@ void vka_support_fill(uint8_t *d, size_t n);
 typedef int (*vka_rect_fn)(int tid, uint32_t *w, uint32_t *h);
 // Fills out[lb * 2 + 0..1] = (1/w, 1/h) for set-0 VKA_R_TEX bindings with rect_fn(tid) == 1 (zero elsewhere only when non-zero). Returns bitmask of hit bindings
 uint64_t vka_support_rect_scales(const vka_res *r, int n, int stage_range, vka_rect_fn rect_fn, float out[DMSH_VK_STAGE_BINDINGS * 2]);
+// What one stage's support buffer holds beyond vka_support_fill's bytes. Every part a stage needs goes into the same copy: word 0 is the alpha test's reference in a pixel
+// shader and the first-store flag in a compute shader (1.0f: the host recorded the dispatch's first-invocation stores, so the shader skips them); the RECTANGLE scales
+// are for any stage
+typedef struct {
+    uint32_t word0;                                  // float bits; 0 = vka_support_fill's own
+    uint64_t rect_mask;                              // bindings with a RECTANGLE scale (vka_support_rect_scales); rect is valid only when it is non-zero
+    float rect[DMSH_VK_STAGE_BINDINGS * 2];
+} vka_support_extra;
+// Fills e for one stage: alpha_ref (float bits) when alpha_on, else 1.0f when first_stores, and r's RECTANGLE scales. 1 when the stage needs its own copy, 0 when the
+// shared buffer (vka_support_fill) holds the same bytes
+int vka_support_extra_of(vka_support_extra *e, int alpha_on, uint32_t alpha_ref, int first_stores, const vka_res *r, int n, int stage_range, vka_rect_fn rect_fn);
+// 1 when a and b give the same bytes (a stage may bind the other's copy)
+int vka_support_extra_same(const vka_support_extra *a, const vka_support_extra *b);
+// Writes e over d (n bytes holding vka_support_fill's)
+void vka_support_extra_write(uint8_t *d, size_t n, const vka_support_extra *e);
+// The memo of the last support buffer copy made (stage_writes, DM_VK_DRV_MEMO): its contents and its slot. The copies are in the submission's scratch, which retires at
+// the fence of the submission part they were recorded in, so the owner forgets the memo at each part's start (vka_draw_sub_begin)
+typedef struct { int valid; vka_support_extra ex; int slot; } vka_support_memo;
+// Allocates n bytes for a new copy: its slot (>= 0) with *bytes, or -1 when there is no memory. Each call gives bytes no earlier copy of the part uses
+typedef int (*vka_support_alloc_fn)(void *ctx, size_t n, uint8_t **bytes);
+#define VKA_SUPPORT_SHARED (-1)   // vka_support_pick: the shared buffer (vka_support_fill's bytes) is what the stage reads
+#define VKA_SUPPORT_NOMEM (-2)    // vka_support_pick: no memory for a copy
+// The copy a stage binds for e: VKA_SUPPORT_SHARED when e adds nothing; the memo's slot when use_memo and the memo holds the same contents; else a new slot from
+// alloc holding base's n bytes with e written over them, which the memo then names (a new copy never writes into an earlier one); VKA_SUPPORT_NOMEM when alloc fails
+int vka_support_pick(vka_support_memo *memo, int use_memo, const vka_support_extra *e, const uint8_t *base, size_t n, vka_support_alloc_fn alloc, void *ctx);

@@ -220,3 +220,33 @@ uint64_t vka_support_rect_scales(const vka_res *r, int n, int stage_range, vka_r
     }
     return mask;
 }
+
+int vka_support_extra_of(vka_support_extra *e, int alpha_on, uint32_t alpha_ref, int first_stores, const vka_res *r, int n, int stage_range, vka_rect_fn rect_fn) {
+    const float one = 1.0f;
+    e->word0 = 0;
+    if (alpha_on) e->word0 = alpha_ref;
+    else if (first_stores) memcpy(&e->word0, &one, 4);
+    e->rect_mask = vka_support_rect_scales(r, n, stage_range, rect_fn, e->rect);
+    return e->word0 || e->rect_mask;
+}
+
+int vka_support_extra_same(const vka_support_extra *a, const vka_support_extra *b) {
+    return a->word0 == b->word0 && a->rect_mask == b->rect_mask && (!a->rect_mask || !memcmp(a->rect, b->rect, sizeof a->rect));
+}
+
+void vka_support_extra_write(uint8_t *d, size_t n, const vka_support_extra *e) {
+    if (n >= 4) memcpy(d, &e->word0, 4);
+    if (e->rect_mask && n >= DMSH_VK_SUPPORT_RECT_OFF + sizeof e->rect) memcpy(d + DMSH_VK_SUPPORT_RECT_OFF, e->rect, sizeof e->rect);
+}
+
+int vka_support_pick(vka_support_memo *memo, int use_memo, const vka_support_extra *e, const uint8_t *base, size_t n, vka_support_alloc_fn alloc, void *ctx) {
+    if (!e->word0 && !e->rect_mask) return VKA_SUPPORT_SHARED;
+    if (use_memo && memo->valid && vka_support_extra_same(&memo->ex, e)) return memo->slot;
+    uint8_t *b = NULL;
+    int slot = alloc(ctx, n, &b);
+    if (slot < 0 || !b) return VKA_SUPPORT_NOMEM;
+    memcpy(b, base, n);
+    vka_support_extra_write(b, n, e);
+    memo->valid = 1; memo->ex = *e; memo->slot = slot;
+    return slot;
+}

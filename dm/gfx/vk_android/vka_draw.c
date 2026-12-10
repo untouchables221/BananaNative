@@ -1417,12 +1417,18 @@ static int ssbo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi) {
 // the scratch lock: ~10 KB of writes a draw, ~80 MB a frame in DKB's level), so no two draws' pushes were ever the same and the push dedupe (push_same) never matched them.
 // Graphics stages only: an indirect dispatch's counts are copied into its c0 by the GPU (vka_dispatch). A span lives until the submission's fence (vka_scratch_retire at
 // its commit), so the memo is forgotten at each submission's start (vka_draw_sub_begin)
-typedef struct { VkBuffer buf; VkDeviceSize off; vka_span first_store_support; } c0_at;
+typedef struct { VkBuffer buf; VkDeviceSize off; int first_stores; } c0_at;   // first_stores: the dispatch recorded its first-invocation stores (first_store_prepare)
 static struct { int valid; vka_span s; uint64_t k[3]; uint8_t b[DMSH_DRV_SIZE]; } g_dm[VKA_NSTAGE][3];   // k: what the bytes were filled from (drv_key)
 static struct { int valid; uint64_t gen; vka_span s; } g_gm;
-static struct { int valid; uint32_t ref; uint64_t rect_mask; float rect_scales[DMSH_VK_STAGE_BINDINGS * 2]; vka_span s; } g_sm_ref;   // the support buffer with the alpha test's reference and rect scales (stage_writes)
+static struct { vka_support_memo m; vka_span s; int n; } g_sm_ref;   // the last support buffer copy (its memo, its span, slots handed out): the alpha test's reference or the first-store flag, and RECTANGLE scales (stage_writes)
+static int sm_alloc(void *ctx, size_t n, uint8_t **bytes) {   // vka_support_pick's allocator: a scratch span of the part being recorded, the memo's slot g_sm_ref.s
+    (void)ctx;
+    if (!vka_scratch(n, V.ub_align, &g_sm_ref.s)) return -1;
+    *bytes = (uint8_t *)g_sm_ref.s.ptr;
+    return g_sm_ref.n = (g_sm_ref.n + 1) & 0x7fffffff;
+}
 static int g_drv_memo = 1, g_drv_stamp = 1; static uint64_t g_dm_hit, g_dm_miss, g_dm_stamp;
-static void drv_memo_reset(void) { for (int st = 0; st < VKA_NSTAGE; st++) for (int b = 0; b < 3; b++) g_dm[st][b].valid = 0; g_gm.valid = 0; g_sm_ref.valid = 0; g_drv_memo = VKA_ENV("DM_VK_DRV_MEMO", 1); g_drv_stamp = VKA_ENV("DM_VK_DRV_STAMP", 1); }
+static void drv_memo_reset(void) { for (int st = 0; st < VKA_NSTAGE; st++) for (int b = 0; b < 3; b++) g_dm[st][b].valid = 0; g_gm.valid = 0; g_sm_ref.m.valid = 0; g_drv_memo = VKA_ENV("DM_VK_DRV_MEMO", 1); g_drv_stamp = VKA_ENV("DM_VK_DRV_STAMP", 1); }
 // What a graphics stage's segment is filled from (vka_bind.c vka_drv_fill), as stamps and values: c0 from the stage's storage buffers, the base instance and the sample
 // count; c2 from the stage's texture, sampler and image handles (and the pools' bases when the shader reads the pools); the push bank from the pushed constants. The same
 // key as the memo's: the same bytes, so the draw binds the memo's span without filling the segment and comparing it (DM_VK_DRV_STAMP, live from the next submission,
@@ -1571,9 +1577,6 @@ static void class_note(const vka_shader *sh, int st, const vka_res *r, int tid, 
 static vka_res g_res[512];   // the NaN scan's own walk (DM_VK_NANSCAN_FS)
 // One stage's results as descriptor writes. 0 = the draw cannot run (logged)
 static int stage_writes(const vka_dstate *d, int st, const vka_shader *sh, const vka_res *r, int n, int pool, c0_at *c0) {
-    int alpha_on = st == 1 && (sh->e->flags & DMSH_VK_F_ALPHA_TEST) && d->color.alpha_func && d->color.alpha_func != NVN_ALPHA_FUNC_ALWAYS;
-    float rect_scales[DMSH_VK_STAGE_BINDINGS * 2];
-    uint64_t rect_mask = vka_support_rect_scales(r, n, vka_shader_tex_range(sh), vka_tex_id_rect, rect_scales);
     for (int i = 0; i < n; i++) {
         if (g_w.n == 512) { VRED_ONCE("more than 512 descriptors in one draw"); return 0; }
         uint32_t k = g_w.n;
@@ -1592,26 +1595,16 @@ static int stage_writes(const vka_dstate *d, int st, const vka_shader *sh, const
                 if (ok) sb_watch_use(sh->key, st, &r[i], storage, bi);
                 break;
             case VKA_R_C1: if (sh->c1_len) *bi = (VkDescriptorBufferInfo){sh->c1.buf, sh->c1.off, (sh->c1_len + 15) & ~(VkDeviceSize)15}; else ok = 0; break;
-            case VKA_R_SUPPORT:
-                if (alpha_on || rect_mask) {   // word 0: the alpha test's reference; DMSH_VK_SUPPORT_RECT_OFF: per-binding RECTANGLE scales
-                    uint32_t aref = 0;
-                    if (alpha_on) memcpy(&aref, &d->alpha_ref, 4);
-                    vka_span s;
-                    if (g_drv_memo && g_sm_ref.valid && g_sm_ref.ref == aref && g_sm_ref.rect_mask == rect_mask &&
-                        (!rect_mask || memcmp(g_sm_ref.rect_scales, rect_scales, sizeof rect_scales) == 0)) s = g_sm_ref.s;   // the same as the last draw: its copy (DM_VK_DRV_MEMO)
-                    else { if (!vka_scratch(VKA_SUPPORT_SIZE, V.ub_align, &s)) return 0;
-                           memcpy(s.ptr, g_support.ptr, VKA_SUPPORT_SIZE);
-                           if (alpha_on) memcpy(s.ptr, &aref, 4);
-                           if (rect_mask) memcpy((uint8_t *)s.ptr + DMSH_VK_SUPPORT_RECT_OFF, rect_scales, sizeof rect_scales);
-                           g_sm_ref.valid = 1; g_sm_ref.ref = aref; g_sm_ref.rect_mask = rect_mask;
-                           if (rect_mask) memcpy(g_sm_ref.rect_scales, rect_scales, sizeof rect_scales);
-                           g_sm_ref.s = s; }
-                    *bi = (VkDescriptorBufferInfo){s.buf, s.off, VKA_SUPPORT_SIZE};
-                } else if (st == 5 && c0 && c0->first_store_support.buf) {
-                    const vka_span *support = &c0->first_store_support;
-                    *bi = (VkDescriptorBufferInfo){support->buf, support->off, VKA_SUPPORT_SIZE};
-                } else *bi = (VkDescriptorBufferInfo){g_support.buf, g_support.off, VKA_SUPPORT_SIZE};
-                break;
+            case VKA_R_SUPPORT: {   // one copy with every part the stage needs (vka_support_extra): word 0 the alpha test's reference or the first-store flag, the RECTANGLE scales
+                int alpha_on = st == 1 && (sh->e->flags & DMSH_VK_F_ALPHA_TEST) && d->color.alpha_func && d->color.alpha_func != NVN_ALPHA_FUNC_ALWAYS;
+                uint32_t aref = 0;
+                if (alpha_on) memcpy(&aref, &d->alpha_ref, 4);
+                vka_support_extra ex;
+                vka_support_extra_of(&ex, alpha_on, aref, st == 5 && c0 && c0->first_stores, r, n, vka_shader_tex_range(sh), vka_tex_id_rect);
+                int got = vka_support_pick(&g_sm_ref.m, g_drv_memo, &ex, (const uint8_t *)g_support.ptr, VKA_SUPPORT_SIZE, sm_alloc, NULL);   // (a memo hit: the last copy, g_sm_ref.s)
+                if (got == VKA_SUPPORT_NOMEM) return 0;
+                *bi = got == VKA_SUPPORT_SHARED ? (VkDescriptorBufferInfo){g_support.buf, g_support.off, VKA_SUPPORT_SIZE} : (VkDescriptorBufferInfo){g_sm_ref.s.buf, g_sm_ref.s.off, VKA_SUPPORT_SIZE};
+                break; }
             case VKA_R_DRV: { uint64_t td_ = g_prof ? cntvct() : 0;
                 if (!drv_seg(d, st, r[i].bank, pool, bi, c0)) return 0;
                 if (g_prof) g_ps[3] += cntvct() - td_;
@@ -3732,12 +3725,7 @@ static unsigned first_store_prepare(const vka_dstate *d, const p_dispatch *dp, c
         writes[i] = (first_store_write){dest.buffer, dest.offset + bias + offset, store.value};
     }
 
-    vka_span support;
-    if (!vka_scratch(VKA_SUPPORT_SIZE, V.ub_align, &support)) return 0;
-    float already_written = 1.0f;
-    memcpy(support.ptr, g_support.ptr, VKA_SUPPORT_SIZE);
-    memcpy(support.ptr, &already_written, sizeof already_written);
-    c0->first_store_support = support;
+    c0->first_stores = 1;   // stage_writes puts the flag (1.0f) in word 0 of the dispatch's support buffer, with any RECTANGLE scales
     return count;
 }
 
