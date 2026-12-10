@@ -254,6 +254,9 @@
     <string name="game_classic_render_passes">Render pass classici</string>
     <string name="game_clear">Cancella</string>
     <string name="game_controller_panel">Pannello del controller</string>
+    <string name="game_merge_joycon">Unisci Joy-Con L/R</string>
+    <string name="game_merge_joycon_on">Un Joy-Con sinistro e uno destro giocano come un solo giocatore</string>
+    <string name="game_merge_joycon_off">Ogni Joy-Con ha un giocatore proprio</string>
     <string name="game_could_not_save_link_play">Impossibile salvare le impostazioni di Link Play.</string>
     <string name="game_details">Dettagli</string>
     <string name="game_don_t_show_this_again">Non mostrare più</string>

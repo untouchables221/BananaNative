@@ -1,5 +1,6 @@
 """Which Android input devices are Joy-Con halves (JoyConPair.java with android/app/src/jvmtest's JoyConPairJvmTest): Nintendo's vendor and "Joy-Con" in the
-name, and the left / right half from the name. The JVM part is skipped without a JDK."""
+name, the left / right half from the name, and the physical-pad key / axis bookkeeping that releases or centres only the half that leaves. The JVM part is
+skipped without a JDK."""
 import shutil
 import subprocess
 import tempfile

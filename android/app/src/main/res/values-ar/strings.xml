@@ -257,6 +257,9 @@
     <string name="game_classic_render_passes">تمريرات العرض الكلاسيكية</string>
     <string name="game_clear">مسح</string>
     <string name="game_controller_panel">لوحة ذراع التحكم</string>
+    <string name="game_merge_joycon">دمج Joy-Con L/R</string>
+    <string name="game_merge_joycon_on">يعمل Joy-Con الأيسر والأيمن كلاعب واحد</string>
+    <string name="game_merge_joycon_off">لكل Joy-Con لاعب خاص به</string>
     <string name="game_could_not_save_link_play">تعذّر حفظ إعدادات Link Play.</string>
     <string name="game_details">التفاصيل</string>
     <string name="game_don_t_show_this_again">عدم إظهار هذا مرة أخرى</string>

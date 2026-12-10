@@ -253,6 +253,9 @@
     <string name="game_classic_render_passes">Klasik çizim geçişleri</string>
     <string name="game_clear">Temizle</string>
     <string name="game_controller_panel">Kumanda paneli</string>
+    <string name="game_merge_joycon">Joy-Con L/R birleştir</string>
+    <string name="game_merge_joycon_on">Sol ve sağ Joy-Con tek oyuncu olarak oynar</string>
+    <string name="game_merge_joycon_off">Her Joy-Con kendi oyuncusuna sahip olur</string>
     <string name="game_could_not_save_link_play">Link Play ayarları kaydedilemedi.</string>
     <string name="game_details">Ayrıntılar</string>
     <string name="game_don_t_show_this_again">Bunu bir daha gösterme</string>

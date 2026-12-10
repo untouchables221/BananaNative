@@ -24,6 +24,11 @@ How you play: the on-screen controls, a controller, rumble, button mapping and m
 ## Players and controllers
 Each connected gamepad is a player of its own. The in-game panel's **Controllers > Player 1** (shown while a gamepad is connected) picks which one is player 1, or **Automatic**; the choice is kept for every game.
 
+## Merge Joy-Con L/R
+- **What it does:** on the game page's **Game** tab (Controls), plays a left and a right Joy-Con as one player. The left half holds the player; the right half's buttons, triggers, D-pad and stick are sent as the left half's. Per game; off by default.
+- **When to toggle:** on when both halves are connected and the game reads player 1 only; off to keep each half a player of its own.
+- **What to expect:** a half that disconnects releases only its own held buttons and centres only its own stick; the other half keeps playing. A right half alone still plays as a player.
+
 ## Rumble
 - **What it does:** the game's vibration, on the controller or on the phone when there is no controller. Per game; Settings has the default.
 - **When to toggle:** off if it is too much or drains the battery faster for you (battery effect not measured yet).
@@ -45,4 +50,4 @@ Each connected gamepad is a player of its own. The in-game panel's **Controllers
 
 ## Sources
 
-`MainActivity.java` (`buildSettings`), `GameSettings.java`, `TouchControls.java`, `PadPanel.java`, `PadMapUi.java`, `PadOrder.java`, `Prefs.java`, `android/README.md` (Controllers and players, In-game panel).
+`MainActivity.java` (`buildSettings`), `GameSettings.java`, `TouchControls.java`, `PadPanel.java`, `PadMapUi.java`, `PadOrder.java`, `JoyConPair.java`, `Prefs.java`, `android/README.md` (Controllers and players, In-game panel).

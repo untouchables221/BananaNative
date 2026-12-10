@@ -17,7 +17,9 @@ class Wiring(unittest.TestCase):
     def test_activity_uses_it(self):
         t = ACTIVITY.read_text()
         self.assertIn('order.start(now)', t)
-        self.assertIn('int device = pairDevice(e.getDeviceId())', t)   # a paired Joy-Con's events go as the base device
+        self.assertIn('int physical = e.getDeviceId()', t)   # the physical half keeps the key / axis state
+        self.assertIn('int device = pairDevice(physical)', t)   # a paired Joy-Con's events go as the base device
+        self.assertIn('padAxes.set(device, physical, send[i], axisValues[i])', t)   # axes are kept per physical half
         self.assertIn('order.plays(device)', t)   # keys and axes of a device without a player wait for PadOrder.active
         self.assertNotIn('Native.deviceAdded(id, d.getName(), false)', t)   # every device goes through PadOrder
 
