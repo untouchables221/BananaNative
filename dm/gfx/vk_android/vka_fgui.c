@@ -68,8 +68,8 @@ static void keys_build(fgui_keys *n, const fgui_keys *was) {
     char b[64]; const vka_fgprof *FP = vka_fgprof_get();
     n->kpre = vka_env_str("DM_FG_UI_PRE", b, sizeof b) ? strtoull(b, NULL, 16) : FP->ui_pre;
     n->kcomp = vka_env_str("DM_FG_UI_COMP", b, sizeof b) ? strtoull(b, NULL, 16) : FP->ui_layer;
-    int layer = vka_env_str("DM_FG_UI", b, sizeof b) && !strcmp(b, "layer"), mv = vka_fgmv_wanted();   // (vka_fgmv.c's own snapshot: its lock after keys_mu, never the other way)
-    if (mv) layer = 1;   // the motion-vector engine runs on the picture without UI
+    int layer = vka_env_str("DM_FG_UI", b, sizeof b) && !strcmp(b, "layer"), mv = vka_fgmv_wanted() || vka_fsr4_fg_wanted();   // (vka_fgmv.c's own snapshot: its lock after keys_mu, never the other way)
+    if (mv) layer = 1;   // the motion-vector engine runs on the picture without UI, and so does the FSR 4 generator (it reads the same depth and motion vectors)
     n->on = (layer || VKA_ENV("DM_FG_UI_SNAP", 0)) && n->kpre && n->kcomp; n->lay = layer && n->on;
     n->cut = vka_env_str("DM_FG_CUT", b, sizeof b) ? !strcmp(b, "repeat") : mv && (FP->features & VKA_FGF_CUT);
     n->log = VKA_ENV("DM_FG_UI_T2T_LOG", 0);
@@ -286,8 +286,10 @@ int vka_fgui_take(uint64_t serial, vka_fgui_frame *u, unsigned fk) {
     memset(u, 0, sizeof *u);
     const fgui_keys *K = keys(); if (!K->on && !K->cut) return 0;
     pthread_mutex_lock(&g_mu);
+    int hit = 0;
     for (unsigned i = 0; i < NW; i++) {
         if (Wm[i].serial != serial || !serial) continue;
+        hit = 1;
         uint64_t q = Wm[i].pre_q;
         if (q && q + NS > g_n + 1) {   // (not the oldest slot: the recording thread may be rewriting it)
             unsigned k = (unsigned)((q - 1) % NS);
@@ -307,6 +309,14 @@ int vka_fgui_take(uint64_t serial, vka_fgui_frame *u, unsigned fk) {
     }
     atomic_store(&g_npin, fgp_pinned(&g_pin));
     pthread_mutex_unlock(&g_mu);
+    if (!hit) {   // (a frame generator asking for a window texture the game never drew into: its snapshots cannot be found)
+        static int said;
+        if (!said && serial) {
+            said = 1;
+            VLOG("fg snapshot: no frame for window texture %llu (recorded %llu, %llu, %llu, %llu)", (unsigned long long)serial,
+                 (unsigned long long)Wm[0].serial, (unsigned long long)Wm[1].serial, (unsigned long long)Wm[2].serial, (unsigned long long)Wm[3].serial);
+        }
+    }
     return u->has_ui || u->has_mv || u->op_q;
 }
 // Frame generation's command slot fk is done (its fence; or it never went to the queue): the snapshots it read may be rewritten. A second call releases nothing

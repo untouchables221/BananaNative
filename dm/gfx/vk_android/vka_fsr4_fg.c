@@ -711,7 +711,11 @@ static void fsr4_fg_dump(unsigned slot, int prev_i, int cur_i, uint64_t count) {
 // this generator splats. Off until then: with any other engine the snapshots are the cut guard's alone
 static int g_wanted;
 int vka_fsr4_fg_wanted(void) { return __atomic_load_n(&g_wanted, __ATOMIC_RELAXED); }
-void vka_fsr4_fg_enable(int on) { __atomic_store_n(&g_wanted, on ? 1 : 0, __ATOMIC_RELAXED); }
+void vka_fsr4_fg_enable(int on) {
+    int was = __atomic_exchange_n(&g_wanted, on ? 1 : 0, __ATOMIC_RELAXED);
+    // The snapshot keys (vka_fgui.c keys()) take this flag into account, and they rebuild only when a switch moved: tell them
+    if (was != (on ? 1 : 0)) atomic_fetch_add(&vka_env_gen, 1);
+}
 
 int vka_fsr4_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence, int format,
                       int mult, int target, vka_img **gen, double *hold, double *out_period, double game_t,
