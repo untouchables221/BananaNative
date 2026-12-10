@@ -1651,12 +1651,12 @@ static void dlss_eval(const p_dlss *o) {
         vka_img *z = f.depth ? vka_tex_get(f.depth, g_cb) : NULL, *m = f.motion ? vka_tex_get(f.motion, g_cb) : NULL;
         if (!o->base[DLSS_DEPTH][0] && !o->base[DLSS_DEPTH][1] && !o->base[DLSS_MOTION][0] && !o->base[DLSS_MOTION][1]) {
             if (mode == 5 && vka_dlss_fsr4(&g_cb, s, sfmt, d, enc, z, m, &f, o->pre_exposure)) {
-                vka_fgui_dlss(g_cb, m, o->iw, o->ih, o->mv);   // the motion vectors for DM_FG_CUT (vka_fgui.c)
+                vka_fgui_dlss(g_cb, m, z, o->iw, o->ih, o->mv, o->flags);   // the motion vectors and depth for DM_FG_CUT and the frame generator (vka_fgui.c)
                 vka_img_written(d); g_stat_ops++; return;
             }
             if (!g_cb) return;
             if (vka_dlss_fsr3(g_cb, s, sfmt, d, enc, z, m, &f)) {
-                vka_fgui_dlss(g_cb, m, o->iw, o->ih, o->mv);   // the motion vectors for DM_FG_CUT (vka_fgui.c)
+                vka_fgui_dlss(g_cb, m, z, o->iw, o->ih, o->mv, o->flags);   // the motion vectors and depth for DM_FG_CUT and the frame generator (vka_fgui.c)
                 vka_img_written(d); g_stat_ops++; return;
             }
         }

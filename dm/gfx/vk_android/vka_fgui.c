@@ -30,8 +30,15 @@
 #else
 #define FGUI_SPV 0
 #endif
+#if __has_include("vka_fsr4_fg_spv.h")   // made by fsr4fg/spvh.py, not in git; without it the depth snapshot FSR 4 ML FG splats is off
+#include "vka_fsr4_fg_spv.h"
+#define FGUI_DEPTH_SPV 1
+#else
+#define FGUI_DEPTH_SPV 0
+#endif
 #include "vka_fgpin.h"
 #include "vka_gensnap.h"
+#include "vka_fsr4_fg.h"   // the frame generator this snapshot is for (vka_fsr4_fg_wanted)
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,7 +47,7 @@
 enum { NS = FGP_NS, NW = 4, NK = FGP_NK, TW = 240, TH = 135 };
 typedef struct { vka_img *im; VkImageView v; } oimg;
 static struct { uint64_t fence, frame, n; oimg pre, layer; int has_pre, has_layer; uint64_t pre_serial, layer_serial; } S[NS];
-static struct { uint64_t frame, n; oimg mv; uint32_t iw, ih; float s[2]; int ok; } M[NS];   // the DLSS ops' motion vectors (DM_FG_CUT)
+static struct { uint64_t frame, n; oimg mv, depth; uint32_t iw, ih, dw, dh; float s[2]; int ok, has_depth, depth_inv; } M[NS];   // the DLSS ops' motion vectors (DM_FG_CUT) and the R32F depth snapshot FSR 4 ML FG splats
 static struct { uint64_t serial, pre_q, mv_q, op_q; } Wm[NW]; static unsigned g_wi;   // window texture -> its frame's snapshot (q = ring number + 1; 0 = none)
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_n, g_dn;                 // snapshots / motion vector copies begun (the recording thread writes, the present thread reads under g_mu)
@@ -104,6 +111,38 @@ static void general(VkCommandBuffer cb, VkImage img) {   // a new image's layout
         .image = img, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
     vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0, NULL, 1, &b);
 }
+
+#if FGUI_DEPTH_SPV
+// A depth texture into an R32F colour snapshot (FSR 4 ML FG stage 2 splats depth, and a compute pass is the one copy that reads a depth aspect): its own pipeline
+static struct { int state; VkDescriptorSetLayout dsl; VkPipelineLayout lay; VkPipeline pipe; VkSampler ns; } D;
+static int depth_copy_ready(void) {
+    if (D.state) return D.state > 0;
+    D.state = -1;
+    if (!V.push_desc || !vk.vkCmdPushDescriptorSetKHR) return 0;
+    VkFormatProperties fp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, VK_FORMAT_R32_SFLOAT, &fp);
+    if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) return 0;
+    VkDescriptorSetLayoutBinding b[2] = {
+        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+    };
+    VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, .bindingCount = 2, .pBindings = b};
+    VkPushConstantRange pc = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 8};
+    VkResult r = vk.vkCreateDescriptorSetLayout(V.dev, &dl, NULL, &D.dsl);
+    VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &D.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pc};
+    if (!r) r = vk.vkCreatePipelineLayout(V.dev, &li, NULL, &D.lay);
+    VkShaderModuleCreateInfo mi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof vka_fsr4_fg_depth_copy_spv, .pCode = vka_fsr4_fg_depth_copy_spv};
+    VkShaderModule mod = VK_NULL_HANDLE;
+    if (!r) r = vk.vkCreateShaderModule(V.dev, &mi, NULL, &mod);
+    VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = mod, .pName = "main"}, .layout = D.lay};
+    if (!r) r = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &D.pipe);
+    if (mod) vk.vkDestroyShaderModule(V.dev, mod, NULL);
+    VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_NEAREST, .minFilter = VK_FILTER_NEAREST, .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
+        .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .maxAnisotropy = 1};
+    if (!r) r = vk.vkCreateSampler(V.dev, &si, NULL, &D.ns);
+    if (r) { VRED_ONCE("fg depth: copy pipeline %d: depth snapshots off", r); return 0; }
+    D.state = 1; return 1;
+}
+#endif
 
 // The copy of a game image's level 0 / layer 0 into ours (32-bit texels on both sides: a bit copy, also from an sRGB format)
 static int snap(VkCommandBuffer cb, const vka_img *src, oimg *dst, VkFormat fmt, uint64_t serial) {
@@ -179,19 +218,52 @@ void vka_fgui_pass_end(VkCommandBuffer cb) {
 }
 
 // The DLSS op (vka_exec.c, FSR 3.1 path): its motion vectors (RG16F, raw * scale = render pixels) for the cut guard
-void vka_fgui_dlss(VkCommandBuffer cb, vka_img *m, int iw, int ih, const float *scale) {
-    const fgui_keys *K = keys(); if (!K->cut || !m || !cb) return;
+// The DLSS op (vka_exec.c): its motion vectors (RG16F, raw * scale = render pixels) for the cut guard and the frame generator, plus the depth snapshot when that
+// generator splats depth (FSR 4 ML FG). Taken whenever either of them reads them: the cut guard's switch, or the frame generator that is on
+void vka_fgui_dlss(VkCommandBuffer cb, vka_img *m, vka_img *z, int iw, int ih, const float *scale, uint32_t flags) {
+    const fgui_keys *K = keys();
+    int want_depth = vka_fsr4_fg_wanted();
+    if ((!K->cut && !want_depth) || !m || !cb) return;
     if (m->f.vk != VK_FORMAT_R16G16_SFLOAT) { VRED_ONCE("fg cut: motion vectors in VkFormat %d, not RG16F: the cut guard runs without them", m->f.vk); return; }
     uint64_t fr = vka_frame();
-    pthread_mutex_lock(&g_mu); unsigned k = (unsigned)(g_dn % NS); int free_ = fgp_may_write(&g_pin, FGP_MV, k); uint64_t held = g_pin.held[FGP_MV]; if (free_) M[k].ok = 0; pthread_mutex_unlock(&g_mu);
+    pthread_mutex_lock(&g_mu); unsigned k = (unsigned)(g_dn % NS); int free_ = fgp_may_write(&g_pin, FGP_MV, k); uint64_t held = g_pin.held[FGP_MV]; if (free_) { M[k].ok = 0; M[k].has_depth = 0; } pthread_mutex_unlock(&g_mu);
     if (!free_) { held_log("motion vector", k, held); return; }   // (a slot frame generation still reads: no copy this frame)
     vka_barrier(cb);
     int ok = snap(cb, m, &M[k].mv, VK_FORMAT_R16G16_SFLOAT, 0xF6300000ull + k);
+    int dok = 0; uint32_t dw = 0, dh = 0;
+#if FGUI_DEPTH_SPV
+    if (ok && want_depth && z && (z->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && (z->usage & VK_IMAGE_USAGE_SAMPLED_BIT) && z->samples == 1 && z->img && depth_copy_ready()) {
+        dw = iw > 0 && (uint32_t)iw <= z->w ? (uint32_t)iw : z->w;
+        dh = ih > 0 && (uint32_t)ih <= z->h ? (uint32_t)ih : z->h;
+        if (M[k].depth.im && (M[k].depth.im->w != dw || M[k].depth.im->h != dh)) oimg_free(&M[k].depth);
+        if (!M[k].depth.im && oimg_new(&M[k].depth, dw, dh, VK_FORMAT_R32_SFLOAT, 0xF6380000ull + k)) general(cb, M[k].depth.im->img);
+        if (M[k].depth.im) {
+            VkImageView zv = vka_view(z, z->f.vk, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1, NULL);
+            if (zv) {
+                VkDescriptorImageInfo di[2] = {{D.ns, zv, VK_IMAGE_LAYOUT_GENERAL}, {VK_NULL_HANDLE, M[k].depth.v, VK_IMAGE_LAYOUT_GENERAL}};
+                VkWriteDescriptorSet wr[2] = {
+                    {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di[0]},
+                    {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &di[1]},
+                };
+                uint32_t dpc[2] = {dw, dh};
+                vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, D.pipe);
+                vk.vkCmdPushDescriptorSetKHR(cb, VK_PIPELINE_BIND_POINT_COMPUTE, D.lay, 0, 2, wr);
+                vk.vkCmdPushConstants(cb, D.lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof dpc, dpc);
+                vk.vkCmdDispatch(cb, (dw + 15u) / 16u, (dh + 15u) / 16u, 1u);
+                vka_dyn_invalidate();
+                dok = 1;
+                static int dtold;
+                if (!dtold) { dtold = 1; VLOG("fg depth: first depth snapshot: %ux%u VkFormat %d flags %#x (inverted=%d)", dw, dh, z->f.vk, flags, !!(flags & 8u)); }
+            }
+        }
+    }
+#endif
     vka_barrier(cb);
     pthread_mutex_lock(&g_mu);
     M[k].n = g_dn; M[k].frame = fr; M[k].ok = ok; g_dn++;
     M[k].iw = iw > 0 && (uint32_t)iw <= m->w ? (uint32_t)iw : m->w; M[k].ih = ih > 0 && (uint32_t)ih <= m->h ? (uint32_t)ih : m->h;
     M[k].s[0] = scale && scale[0] ? scale[0] : 1; M[k].s[1] = scale && scale[1] ? scale[1] : 1;
+    M[k].dw = dw; M[k].dh = dh; M[k].has_depth = dok; M[k].depth_inv = !!(flags & 8u);
     pthread_mutex_unlock(&g_mu);
 }
 
@@ -228,7 +300,8 @@ int vka_fgui_take(uint64_t serial, vka_fgui_frame *u, unsigned fk) {
         q = Wm[i].mv_q;
         if (q && q + NS > g_dn + 1) {
             unsigned k = (unsigned)((q - 1) % NS);
-            if (M[k].n == q - 1 && M[k].ok && fgp_pin(&g_pin, fk, FGP_MV, k)) { u->mv_v = M[k].mv.v; u->mw = M[k].iw; u->mh = M[k].ih; u->mvs[0] = M[k].s[0]; u->mvs[1] = M[k].s[1]; u->has_mv = 1; }
+            if (M[k].n == q - 1 && M[k].ok && fgp_pin(&g_pin, fk, FGP_MV, k)) { u->mv_v = M[k].mv.v; u->mw = M[k].iw; u->mh = M[k].ih; u->mvs[0] = M[k].s[0]; u->mvs[1] = M[k].s[1]; u->has_mv = 1;
+                if (M[k].has_depth && M[k].depth.v) { u->depth_v = M[k].depth.v; u->dw = M[k].dw; u->dh = M[k].dh; u->has_depth = 1; u->depth_inv = M[k].depth_inv; } }
         }
         break;
     }
