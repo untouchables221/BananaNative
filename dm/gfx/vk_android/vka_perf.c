@@ -166,6 +166,8 @@ void vka_perf_frame(double period_s) {
     int64_t vka_present_fg_period_ns(void);
     int64_t fg_ns = vka_present_fg_period_ns(), tgt = fg_ns >= 4000000 && fg_ns < base_tgt ? fg_ns : base_tgt;
     double fg_scale = tgt < base_tgt && base_tgt > 0 ? (double)tgt / (double)base_tgt : 1.0;
+    static int fg_clamp_logged;   // said once, so a vendor power HAL that then throttles the presentation is visible next to it
+    if (fg_scale < 1.0 && !fg_clamp_logged++) VLOG("ADPF target %.2f ms: frame generation presents at %.2f ms a frame, the game's period is %.2f ms", tgt / 1e6, fg_ns / 1e6, base_tgt / 1e6);
     pthread_mutex_lock(&g_mu);
     session_update();
     if (g_s && tgt != g_target) { g_target = tgt; H.target(g_s, tgt); VLOG("ADPF target %.2f ms", tgt / 1e6); }
@@ -345,7 +347,11 @@ void dm_perf_time_constraint(uint64_t period_ns, uint64_t comp_ns) {
     if (cap > 0) { uint64_t c = (uint64_t)(1000000000ll / cap); if (period_ns < c) period_ns = c; }
     int64_t vka_present_fg_period_ns(void);
     int64_t fg_ns = vka_present_fg_period_ns();
-    if (fg_ns >= 4000000 && (uint64_t)fg_ns < period_ns) period_ns = (uint64_t)fg_ns;
+    if (fg_ns >= 4000000 && (uint64_t)fg_ns < period_ns) {
+        static int logged;   // since DM_VK_ADPF_SPAN is off, this path sets the target: say the clamp once, as vka_perf_frame does
+        if (!logged++) VLOG("ADPF target %.2f ms: the time constraint asks %.2f ms, frame generation presents at %.2f ms a frame", fg_ns / 1e6, period_ns / 1e6, fg_ns / 1e6);
+        period_ns = (uint64_t)fg_ns;
+    }
     pthread_mutex_lock(&g_mu);
     if (!(H.report2 && span_pct()) && period_ns >= 4000000 && period_ns <= 200000000 && (int64_t)period_ns != g_target) { g_target = (int64_t)period_ns; if (g_s) H.target(g_s, g_target); }   // (with DM_VK_ADPF_SPAN vka_perf_frame sets it)
     pthread_mutex_unlock(&g_mu);
