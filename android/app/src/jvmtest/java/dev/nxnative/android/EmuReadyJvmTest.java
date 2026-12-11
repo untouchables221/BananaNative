@@ -434,6 +434,10 @@ public final class EmuReadyJvmTest {
                 "decouple", "off", "keep_gpu", "on", "gpu_timing", "segment", "instanced_draws", "on", "classic_render_passes", "off", "fast_fp16", "on",
                 "background_pipelines", "off", "use_fast_cores", "on"), use, "every page row this game has, in the page's order");
         eq(Collections.singletonList("shaders_while_playing=off"), dropped, "a row this game does not have (no shader layer)");
+        eq("off", Community.frameGen(false, true, 0, 2), "frame generation off, whatever engine was last picked");
+        eq("native", Community.frameGen(true, true, 60, 3), "Native FG is not reported as LSFG's multiplier or target");
+        eq("3x", Community.frameGen(true, false, 0, 3), "LSFG's multiplier");
+        eq("target_120", Community.frameGen(true, false, 120, 2), "LSFG's target");
         eq(m("frame_generation", "3x", "cheats", "on", "mods", "on"), Community.info(m("mods", "on", "frame_generation", "3x", "cheats", "on", "upscaler", "fsr1")),
                 "shown, never applied: frame generation (every game), cheats and mods (the player's files)");
 

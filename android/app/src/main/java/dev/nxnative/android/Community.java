@@ -41,6 +41,13 @@ final class Community {
     /** Settings a report shows but Apply never takes: frame generation (this game's own, else Settings'; the player sets it for the phone's screen), cheats and mods (the player's own files) */
     static final String FRAME_GEN = "frame_generation", CHEATS = "cheats", MODS = "mods";
     static final List<String> INFO = Collections.unmodifiableList(Arrays.asList(FRAME_GEN, CHEATS, MODS));
+    /** Frame generation's Native FG in a report (2x at the fixed rate, no settings of its own); LSFG reports its target ("target_<fps>") or multiplier ("<n>x") */
+    static final String FG_NATIVE = "native";
+
+    /** What a report says for frame generation: off, Native FG, else LSFG's target or multiplier (Lsfg.choice: Off, Native FG or LSFG, this game's own else Settings') */
+    static String frameGen(boolean on, boolean nativeFg, int target, int multiplier) {
+        return !on ? "off" : nativeFg ? FG_NATIVE : target > 0 ? "target_" + target : multiplier + "x";
+    }
     static final String[] GPU_TIMINGS = {"segment", "submission"}, GFX_QUALITIES = {"quality", "performance"};
     static final String SCENE_DEFAULT = "default", ASPECT_SHIPPED = "16:9";
     /** The page's own per-game switches: on or off on every game (Keep GPU clock up is a recommend row, Recommend.KEEP_GPU, offered on every game too) */

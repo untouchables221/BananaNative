@@ -290,7 +290,7 @@ final class CommunityUi {
         out.put(Community.PSO_ASYNC, onOff(Prefs.psoAsync(c, titleId)));
         if (ShaderLibs.layerCovers(titleId, null)) out.put(Community.LAYER_BUILD, onOff(Prefs.layerBuild(c, titleId)));
         out.put(Community.FAST_CORES, onOff(Prefs.pinThreads(c, titleId)));
-        out.put(Community.FRAME_GEN, !Lsfg.on(c, titleId) ? "off" : Lsfg.target(c, titleId) > 0 ? "target_" + Lsfg.target(c, titleId) : Lsfg.multiplier(c, titleId) + "x");   // this game's own, else Settings'
+        { int fg = Lsfg.choice(c, titleId); out.put(Community.FRAME_GEN, Community.frameGen(fg != FgChoice.OFF, fg == FgChoice.NATIVE, Lsfg.target(c, titleId), Lsfg.multiplier(c, titleId))); }   // this game's own, else Settings'; Native FG is not LSFG
         if (Prefs.cheatsGame(titleId)) out.put(Community.CHEATS, onOff(Prefs.cheats(c, titleId)));
         if (p != null && p.mods) out.put(Community.MODS, onOff(!ModsUi.overlay(c, titleId).isEmpty()));
         return out;
@@ -363,7 +363,7 @@ final class CommunityUi {
             case Community.SCREEN_SCALE: { int i = Recommend.index(DlssTune.SCREEN_KEYS, v); return i < 0 ? v : Tx.arr(R.array.arr_screen_scale)[i]; }
             case Community.ASPECT: return v.equals(ScreenShape.CHOICE) ? "Screen shape" : v;
             case Community.GPU_TIMING: return v.equals("segment") ? Tx.s(R.string.game_per_segment) : Tx.s(R.string.game_per_submission);
-            case Community.FRAME_GEN: return v.equals("off") ? "Off" : v.startsWith("target_") ? v.substring(7) + " fps" : v;
+            case Community.FRAME_GEN: return v.equals("off") ? "Off" : v.equals(Community.FG_NATIVE) ? Tx.s(R.string.game_fg_native) : v.startsWith("target_") ? Tx.s(R.string.game_fg_lsfg) + " " + v.substring(7) + " fps" : Tx.s(R.string.game_fg_lsfg) + " " + v;
             default: return v.equals("on") ? "On" : v.equals("off") ? "Off" : v;
         }
     }
