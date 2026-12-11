@@ -66,7 +66,19 @@ class CommunitySource(unittest.TestCase):
         self.assertIn('apply.setEnabled(false)', fill)
         self.assertIn('community_details_partial', fill)
         load = re.search(r'private static void load\(.*?\n    }\n', self.ui, re.S).group(0)
-        self.assertIn('error = whyRead(e)', load, 'a failed lookup is not shown as the site\'s text')
+        self.assertIn('error = whyRead("reports.lookup", e)', load, 'a failed lookup is not shown as the site\'s text')
+
+    def test_failures_in_own_words(self):
+        # every failure the player sees is a kind of EmuReady.kind in the app's words, logged once (why / whyRead), never the site's or Clerk's text
+        self.assertNotRegex(self.ui, r'\bwhy\(e\)|whyRead\(e\)', 'every failure names its operation for the log')
+        # the app's own messages are EmuReady.Plain; the one plain IOException is the host guard, which the player reads as a failure on the way (OTHER)
+        self.assertEqual(re.findall(r'throw new IOException\((.{0,30})', self.ui), ['"not an EmuReady address: " + '])
+        text = re.search(r'private static String text\(IOException e\) \{.*?\n    }\n', self.ui, re.S).group(0)
+        self.assertEqual(text.count('getMessage'), 1)
+        self.assertIn('case OWN: return e.getMessage();', text, 'only the app\'s own message is shown as it is')
+        kinds = re.search(r'enum Failure \{(.*?)\n    }', self.api, re.S).group(1)
+        for k in re.findall(r'\b([A-Z][A-Z_]+)\b', re.sub(r'//.*', '', kinds)):
+            if k != 'OTHER': self.assertIn(f'case {k}:', text, k)
 
     def test_token_kept_encrypted(self):
         self.assertIn('"AndroidKeyStore"', self.ui)

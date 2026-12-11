@@ -75,6 +75,7 @@ public final class EmuReadyJvmTest {
         fields();
         detailsFailure();
         emptyLookup();
+        failureKinds();
         System.out.println("ok " + n);
     }
 
@@ -231,8 +232,45 @@ public final class EmuReadyJvmTest {
         catch (EmuReady.ApiException e) {
             eq("INTERNAL_SERVER_ERROR", e.code, "a failed lookup is an error");
             eq(500, e.http, "with its status");
-            eq("EmuReady reports lookup failed: HTTP 500 INTERNAL_SERVER_ERROR", EmuReady.failure("reports lookup", e), "logged by kind");
+            eq("EmuReady reports.lookup failed: HTTP 500 INTERNAL_SERVER_ERROR", EmuReady.failure("reports.lookup", e), "logged by kind");
         }
+    }
+
+    /** Every failure the player can meet has a kind (the app's words for it, CommunityUi.text) and one log line without the server's text */
+    static void failureKinds() throws IOException {
+        eq(EmuReady.Failure.OWN, EmuReady.kind(new EmuReady.Plain("the app's own")), "the app's own message");
+        eq(EmuReady.Failure.NO_NETWORK, EmuReady.kind(new java.net.UnknownHostException("www.emuready.com")), "no network");
+        eq(EmuReady.Failure.NO_NETWORK, EmuReady.kind(new java.net.ConnectException("refused")), "refused connection");
+        eq(EmuReady.Failure.TIMEOUT, EmuReady.kind(new java.net.SocketTimeoutException("t")), "timeout");
+        eq(EmuReady.Failure.OTHER, EmuReady.kind(new IOException("javax.net.ssl detail")), "anything else on the way");
+        String[][] api = {{"TOO_MANY_REQUESTS", "TOO_MANY"}, {"UNAUTHORIZED", "SIGNED_OUT"}, {"FORBIDDEN", "NOT_ALLOWED"}, {"NOT_FOUND", "NOT_FOUND"},
+                {"BAD_REQUEST", "REFUSED"}, {"PAYLOAD_TOO_LARGE", "REFUSED"}, {"CONFLICT", "CONFLICT"}, {"INTERNAL_SERVER_ERROR", "SERVER"}, {"HTTP_502", "SERVER"}};
+        for (String[] c : api) eq(EmuReady.Failure.valueOf(c[1]), EmuReady.kind(new EmuReady.ApiException(c[0], "the site's text", 400)), "tRPC " + c[0]);
+        eq(EmuReady.Failure.TOO_MANY, EmuReady.kind(new EmuReady.ApiException("HTTP_429", "x", 429)), "a bare 429");
+        String[][] clerk = {{"form_password_incorrect", "422", "WRONG_PASSWORD"}, {"form_code_incorrect", "422", "WRONG_CODE"}, {"verification_expired", "400", "WRONG_CODE"},
+                {"form_identifier_not_found", "422", "NO_ACCOUNT"}, {"too_many_requests", "429", "TOO_MANY"}, {"http_503", "503", "SERVER"}, {"unexpected", "0", "SIGN_IN"},
+                {"session_exists", "400", "SIGN_IN"}};
+        for (String[] c : clerk)
+            eq(EmuReady.Failure.valueOf(c[2]), EmuReady.kind(new EmuReadyAuth.AuthException(c[0], "Clerk's text", Integer.parseInt(c[1]))), "Clerk " + c[0]);
+        eq("EmuReady sign-in password failed: HTTP 422 form_password_incorrect", EmuReady.failure("sign-in password",
+                new EmuReadyAuth.AuthException("form_password_incorrect", "Password is incorrect. Try again", 422)), "a sign-in failure's log line");
+        eq("EmuReady sign-in failed: HTTP 400 ?", EmuReady.failure("sign-in", new EmuReadyAuth.AuthException("a b <c>", "m", 400)), "an odd code is not logged");
+        eq("EmuReady share failed: IOException", EmuReady.failure("share", new IOException("secret detail")), "no message of any exception");
+
+        // a fake server: a vote the site refuses, with its own text
+        Recorder r = new Recorder();
+        EmuReady api2 = new EmuReady(r, () -> "TOKEN");
+        r.answer(409, "{\"error\":{\"json\":{\"message\":\"internal detail 42\",\"data\":{\"code\":\"CONFLICT\",\"httpStatus\":409}}}}");
+        try { api2.vote("l", true); throw new AssertionError("no error"); }
+        catch (EmuReady.ApiException e) {
+            eq(EmuReady.Failure.CONFLICT, EmuReady.kind(e), "the site's refusal has a kind");
+            String line = EmuReady.failure("vote", e);
+            eq("EmuReady vote failed: HTTP 409 CONFLICT", line, "the vote's log line");
+            yes(!line.contains("internal detail"), "never the server's text");
+        }
+        EmuReady out = new EmuReady(r, () -> null);
+        try { out.vote("l", true); throw new AssertionError("no error"); }
+        catch (EmuReady.ApiException e) { eq(EmuReady.Failure.SIGNED_OUT, EmuReady.kind(e), "a vote signed out: sign in again"); }
     }
 
     static void calls() throws IOException {

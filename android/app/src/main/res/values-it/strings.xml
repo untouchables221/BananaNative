@@ -1600,6 +1600,17 @@
     <string name="community_settings_failed">Couldn\'t load this report\'s settings.</string>
     <string name="community_details_partial">Some of this report\'s details couldn\'t be loaded.</string>
     <string name="community_read_failed">Couldn\'t load reports from EmuReady.</string>
+    <string name="community_err_signed_out">EmuReady signed you out. Sign in again.</string>
+    <string name="community_err_not_allowed">EmuReady does not allow this for your account.</string>
+    <string name="community_err_not_found">EmuReady no longer has this.</string>
+    <string name="community_err_refused">EmuReady did not accept this. Check what you entered and try again.</string>
+    <string name="community_err_conflict">EmuReady already has this.</string>
+    <string name="community_err_server">EmuReady couldn\'t answer. Try again later.</string>
+    <string name="community_err_wrong_password">That password is not right.</string>
+    <string name="community_err_wrong_code">That code is not right or has expired.</string>
+    <string name="community_err_no_account">EmuReady has no account with that e-mail address or user name.</string>
+    <string name="community_err_sign_in">Signing in did not work. Try again, or sign in on emuready.com.</string>
+    <string name="community_err_other">Something went wrong while talking to EmuReady. Try again.</string>
     <string name="community_details">Dettagli</string>
     <string name="community_open_site">Apri su emuready.com</string>
     <string name="community_by">Di %1$s, %2$s</string>

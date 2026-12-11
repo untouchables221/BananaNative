@@ -73,14 +73,65 @@ final class EmuReady {
         boolean signedOut() { return "UNAUTHORIZED".equals(code); }
     }
 
-    /** A failed call as the log keeps it: the operation, the HTTP status and the error code when they are the site's known kind, never the server's text */
-    static String failure(String op, IOException e) {
+    /** A failure in this app's own words (its message is a string of the app's, never the site's): shown as it is */
+    static final class Plain extends IOException {
+        private static final long serialVersionUID = 1L;
+        Plain(String message) { super(message); }
+    }
+
+    /** What went wrong, as the player is told it (CommunityUi.why): one kind per failure, never the site's or Clerk's text */
+    enum Failure {
+        OWN,             // Plain: the app's own message
+        NO_NETWORK, TIMEOUT, TOO_MANY,
+        SIGNED_OUT,      // the site does not take the session (UNAUTHORIZED)
+        NOT_ALLOWED,     // FORBIDDEN
+        NOT_FOUND,       // NOT_FOUND
+        REFUSED,         // BAD_REQUEST and the like: the site did not accept what was sent
+        CONFLICT,        // CONFLICT: the site has this already
+        SERVER,          // any other answer of the site (5xx, not JSON, no result)
+        WRONG_PASSWORD, WRONG_CODE, NO_ACCOUNT,   // Clerk's answers to a sign-in step
+        SIGN_IN,         // any other sign-in answer
+        OTHER            // anything else on the way (TLS, a broken connection, a bug)
+    }
+
+    static Failure kind(IOException e) {
+        if (e instanceof Plain) return Failure.OWN;
+        if (e instanceof java.net.UnknownHostException || e instanceof java.net.ConnectException || e instanceof java.net.NoRouteToHostException) return Failure.NO_NETWORK;
+        if (e instanceof java.net.SocketTimeoutException) return Failure.TIMEOUT;
+        if (e instanceof EmuReadyAuth.AuthException) {
+            EmuReadyAuth.AuthException x = (EmuReadyAuth.AuthException) e;
+            String c = x.code == null ? "" : x.code;
+            if (c.equals("too_many_requests") || x.status == 429) return Failure.TOO_MANY;
+            if (c.equals("form_password_incorrect") || c.equals("form_password_validation_failed")) return Failure.WRONG_PASSWORD;
+            if (c.equals("form_code_incorrect") || c.startsWith("verification_")) return Failure.WRONG_CODE;
+            if (c.equals("form_identifier_not_found")) return Failure.NO_ACCOUNT;
+            return x.status >= 500 ? Failure.SERVER : Failure.SIGN_IN;
+        }
         if (e instanceof ApiException) {
             ApiException x = (ApiException) e;
-            String code = x.code != null && x.code.matches("[A-Z][A-Z0-9_]{0,39}") ? x.code : "?";
-            return "EmuReady " + op + " failed: " + (x.http > 0 ? "HTTP " + x.http + " " : "") + code;
+            String c = x.code == null ? "" : x.code;
+            switch (c) {
+                case "TOO_MANY_REQUESTS": return Failure.TOO_MANY;
+                case "UNAUTHORIZED": return Failure.SIGNED_OUT;
+                case "FORBIDDEN": return Failure.NOT_ALLOWED;
+                case "NOT_FOUND": return Failure.NOT_FOUND;
+                case "BAD_REQUEST": case "PARSE_ERROR": case "UNPROCESSABLE_CONTENT": case "PAYLOAD_TOO_LARGE": case "PRECONDITION_FAILED": return Failure.REFUSED;
+                case "CONFLICT": return Failure.CONFLICT;
+                default: return x.http == 429 ? Failure.TOO_MANY : Failure.SERVER;
+            }
         }
-        return "EmuReady " + op + " failed: " + (e == null ? "?" : e.getClass().getSimpleName());
+        return Failure.OTHER;
+    }
+
+    /** A failed call as the log keeps it: the operation, the HTTP status and the error code when they are of the known kind (letters, digits, _), never the server's text */
+    static String failure(String op, IOException e) {
+        String code = null;
+        int status = 0;
+        if (e instanceof ApiException) { code = ((ApiException) e).code; status = ((ApiException) e).http; }
+        else if (e instanceof EmuReadyAuth.AuthException) { code = ((EmuReadyAuth.AuthException) e).code; status = ((EmuReadyAuth.AuthException) e).status; }
+        else return "EmuReady " + op + " failed: " + (e == null ? "?" : e.getClass().getSimpleName());
+        String c = code != null && code.matches("[A-Za-z][A-Za-z0-9_]{0,47}") ? code : "?";
+        return "EmuReady " + op + " failed: " + (status > 0 ? "HTTP " + status + " " : "") + c;
     }
 
     private final Http http;

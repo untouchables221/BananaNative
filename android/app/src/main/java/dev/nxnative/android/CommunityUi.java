@@ -567,19 +567,41 @@ final class CommunityUi {
         }, "community").start();
     }
 
-    /** A failed call as the player reads it */
-    static String why(IOException e) {
-        if (e instanceof java.net.UnknownHostException || e instanceof java.net.ConnectException) return Tx.s(R.string.community_no_network);
-        if (e instanceof java.net.SocketTimeoutException) return Tx.s(R.string.community_timeout);
-        if (e instanceof EmuReady.ApiException && "TOO_MANY_REQUESTS".equals(((EmuReady.ApiException) e).code)) return Tx.s(R.string.community_too_many);
-        String m = e.getMessage();
-        return m == null || m.isEmpty() ? e.toString() : m;
+    /**
+     * A failed call as the player reads it, logged once (logFailure): the app's words for each kind of failure (EmuReady.kind), never the site's or Clerk's text;
+     * a Plain failure is the app's own message
+     */
+    static String why(String op, IOException e) {
+        logFailure(op, e);
+        return text(e);
     }
 
-    /** A failed read (the reports, a report's details) as the player reads it: the app's own words, never the site's text, which only the log names (logFailure) */
-    static String whyRead(IOException e) {
-        if (e instanceof EmuReady.ApiException && !"TOO_MANY_REQUESTS".equals(((EmuReady.ApiException) e).code)) return Tx.s(R.string.community_read_failed);
-        return why(e);
+    private static String text(IOException e) {
+        switch (EmuReady.kind(e)) {
+            case OWN: return e.getMessage();
+            case NO_NETWORK: return Tx.s(R.string.community_no_network);
+            case TIMEOUT: return Tx.s(R.string.community_timeout);
+            case TOO_MANY: return Tx.s(R.string.community_too_many);
+            case SIGNED_OUT: return Tx.s(R.string.community_err_signed_out);
+            case NOT_ALLOWED: return Tx.s(R.string.community_err_not_allowed);
+            case NOT_FOUND: return Tx.s(R.string.community_err_not_found);
+            case REFUSED: return Tx.s(R.string.community_err_refused);
+            case CONFLICT: return Tx.s(R.string.community_err_conflict);
+            case SERVER: return Tx.s(R.string.community_err_server);
+            case WRONG_PASSWORD: return Tx.s(R.string.community_err_wrong_password);
+            case WRONG_CODE: return Tx.s(R.string.community_err_wrong_code);
+            case NO_ACCOUNT: return Tx.s(R.string.community_err_no_account);
+            case SIGN_IN: return Tx.s(R.string.community_err_sign_in);
+            default: return Tx.s(R.string.community_err_other);
+        }
+    }
+
+    /** A failed read (the reports, a report's details): as why, with one line for any answer of the site that is not a known kind of wait */
+    static String whyRead(String op, IOException e) {
+        logFailure(op, e);
+        EmuReady.Failure k = EmuReady.kind(e);
+        boolean site = e instanceof EmuReady.ApiException && k != EmuReady.Failure.TOO_MANY;
+        return site ? Tx.s(R.string.community_read_failed) : text(e);
     }
 
     /** A failed call in the log: the operation, the HTTP status and the error code (EmuReady.failure), never the server's text */
@@ -676,7 +698,7 @@ final class CommunityUi {
         EmuReady api = api(a);
         bg(() -> {
             if (entry == null) entry = api.entry();
-            if (entry == null) throw new IOException(Tx.s(R.string.community_no_entry));
+            if (entry == null) throw new EmuReady.Plain(Tx.s(R.string.community_no_entry));
             String[] sg = siteGame(a, id);
             if (sg == null) {
                 if (systems == null) systems = api.systems();
@@ -692,7 +714,7 @@ final class CommunityUi {
         }, (Object v, IOException e) -> {
             if (!id.equals(shownFor)) return;
             loading = false;
-            if (e != null) { logFailure("reports lookup", e); error = whyRead(e); }
+            if (e != null) error = whyRead("reports.lookup", e);
             else if (v instanceof EmuReady.Page) { EmuReady.Page p = (EmuReady.Page) v; results.addAll(p.listings); more = p.more; page = want; }
             else {
                 @SuppressWarnings("unchecked") List<EmuReady.GameRef> found = (List<EmuReady.GameRef>) v;
@@ -769,7 +791,7 @@ final class CommunityUi {
                 go.setEnabled(false); msg.setVisibility(View.GONE);
                 bg(() -> au.start(i), (EmuReadyAuth.Step s, IOException e) -> {
                     go.setEnabled(true);
-                    if (e != null) { show(msg, why(e)); return; }
+                    if (e != null) { show(msg, why("clerk.sign_ins", e)); return; }
                     proof(a, d, box, msg, s, false, done, first[0]);
                 });
             });
@@ -803,7 +825,7 @@ final class CommunityUi {
                 String t = p.getText().toString();
                 if (t.isEmpty()) return;
                 go.setEnabled(false);
-                bg(() -> au.password(s, t), (EmuReadyAuth.Step n, IOException e) -> { go.setEnabled(true); if (e != null) show(msg, why(e)); else proof(a, d, box, msg, n, false, done, back); });
+                bg(() -> au.password(s, t), (EmuReadyAuth.Step n, IOException e) -> { go.setEnabled(true); if (e != null) show(msg, why("clerk.password", e)); else proof(a, d, box, msg, n, false, done, back); });
             });
             if (code != null) Ui.add(box, Ui.button(a, Tx.s(R.string.community_email_code_instead), Ui.Kind.QUIET, v -> sendCode(a, d, box, msg, s, code, false, done, back)), 4, Ui.wrap());
         } else if (totp != null && code == null) {
@@ -819,7 +841,7 @@ final class CommunityUi {
         box.removeAllViews();
         Ui.add(box, busy(a), 8);
         bg(() -> auth(a).sendCode(s, f, second), (EmuReadyAuth.Step n, IOException e) -> {
-            if (e != null) { box.removeAllViews(); Ui.add(box, msg, 6); show(msg, why(e)); Ui.add(box, Ui.button(a, Tx.s(R.string.common_back), Ui.Kind.QUIET, v -> back.run()), 4, Ui.wrap()); return; }
+            if (e != null) { box.removeAllViews(); Ui.add(box, msg, 6); show(msg, why("clerk.prepare_code", e)); Ui.add(box, Ui.button(a, Tx.s(R.string.common_back), Ui.Kind.QUIET, v -> back.run()), 4, Ui.wrap()); return; }
             codeEntry(a, d, box, msg, n, "email_code", Tx.s(R.string.community_code_sent, f.shown == null ? "" : f.shown), second, done, back);
         });
     }
@@ -837,7 +859,7 @@ final class CommunityUi {
             go.setEnabled(false);
             bg(() -> auth(a).code(s, strategy, t, second), (EmuReadyAuth.Step n, IOException e) -> {
                 go.setEnabled(true);
-                if (e != null) { show(msg, why(e)); return; }
+                if (e != null) { show(msg, why("clerk.attempt_code", e)); return; }
                 if (n.done()) finish(a, d, done);
                 else if (n.needsSecond() && !second) proof(a, d, box, msg, n, true, done, back);
                 else show(msg, Tx.s(R.string.community_sign_in_on_site));
@@ -852,7 +874,8 @@ final class CommunityUi {
         bg(() -> api(a).me(), (EmuReady.User u, IOException e) -> {
             if (e != null) {
                 au.forget();
-                Toast.makeText(a, e instanceof EmuReady.ApiException && ((EmuReady.ApiException) e).signedOut() ? Tx.s(R.string.community_no_site_account) : why(e), Toast.LENGTH_LONG).show();
+                String w = why("auth.getSession", e);
+                Toast.makeText(a, e instanceof EmuReady.ApiException && ((EmuReady.ApiException) e).signedOut() ? Tx.s(R.string.community_no_site_account) : w, Toast.LENGTH_LONG).show();
                 d.dismiss();
                 return;
             }
@@ -929,7 +952,7 @@ final class CommunityUi {
         bg(() -> api(a).vote(l.id, up), (Boolean v, IOException e) -> {
             if (e != null) {
                 if (e instanceof EmuReady.ApiException && ((EmuReady.ApiException) e).signedOut()) auth(a).forget();
-                Toast.makeText(a, why(e), Toast.LENGTH_LONG).show();
+                Toast.makeText(a, why("listings.vote", e), Toast.LENGTH_LONG).show();
                 return;
             }
             if (id != null && id.equals(shownFor)) { replace(l.withVote(v)); again.run(); }
@@ -1085,7 +1108,7 @@ final class CommunityUi {
                 if (my != gen[0]) return;   // an older search, answered after a newer one
                 shown.clear();
                 draw[0].run();
-                if (e != null) { Ui.add(found, Ui.status(a, why(e), R.color.bn_danger), 4); return; }
+                if (e != null) { Ui.add(found, Ui.status(a, why("devices.get", e), R.color.bn_danger), 4); return; }
                 if (l.isEmpty()) { Ui.add(found, Ui.small(a, Tx.s(R.string.community_no_phone)), 4); return; }
                 shown.addAll(l);
                 draw[0].run();
@@ -1103,7 +1126,7 @@ final class CommunityUi {
             v.setEnabled(false);
             bg(() -> filled(api(a), pick), (List<EmuReady.Device> l, IOException e) -> {
                 v.setEnabled(true);
-                if (e != null) { found.removeAllViews(); Ui.add(found, Ui.status(a, why(e), R.color.bn_danger), 4); return; }
+                if (e != null) { found.removeAllViews(); Ui.add(found, Ui.status(a, why("devices.chip", e), R.color.bn_danger), 4); return; }
                 myDevices(a, l);
                 d.dismiss();
                 done.with(l);
@@ -1129,17 +1152,17 @@ final class CommunityUi {
         String titleId = g.titleId;
         bg(() -> {
             if (entry == null) entry = api.entry();
-            if (entry == null) throw new IOException(Tx.s(R.string.community_no_entry));
+            if (entry == null) throw new EmuReady.Plain(Tx.s(R.string.community_no_entry));
             if (siteGame(a, titleId) == null) {
                 if (systems == null) systems = api.systems();
                 EmuReady.GameRef m = match(api.findGames(systems, g.name), titleId, g.name);
-                if (m == null) throw new IOException(Tx.s(R.string.community_share_needs_game));
+                if (m == null) throw new EmuReady.Plain(Tx.s(R.string.community_share_needs_game));
                 siteGame(a, titleId, m);
             }
             return new Object[] {api.scales(), api.fields(entry.id)};
         }, (Object[] v, IOException e) -> {
             box.removeAllViews();
-            if (e != null) { Ui.add(box, Ui.status(a, why(e), R.color.bn_danger), 4); return; }
+            if (e != null) { Ui.add(box, Ui.status(a, why("share.form", e), R.color.bn_danger), 4); return; }
             @SuppressWarnings("unchecked") List<EmuReady.Scale> scales = (List<EmuReady.Scale>) v[0];
             @SuppressWarnings("unchecked") List<EmuReady.FieldDef> defs = (List<EmuReady.FieldDef>) v[1];
             shareForm(a, d, box, g, scales, defs, again);
@@ -1215,7 +1238,7 @@ final class CommunityUi {
                 send.setEnabled(true);
                 if (e != null) {
                     if (e instanceof EmuReady.ApiException && ((EmuReady.ApiException) e).signedOut()) auth(a).forget();
-                    show(msg, why(e));
+                    show(msg, why("listings.create", e));
                     return;
                 }
                 d.dismiss();
