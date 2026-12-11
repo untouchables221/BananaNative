@@ -1608,6 +1608,9 @@
     <string name="community_other_version">Utworzono w innej wersji shaderów: ustawienia mogą znaczyć co innego.</string>
     <string name="community_other_version_long">Utworzono w aplikacji %1$s, której shadery powstają inaczej: ustawienia mogą nie działać tu tak samo.</string>
     <string name="community_no_settings">Ten raport nie zawiera ustawień z tej aplikacji.</string>
+    <string name="community_settings_failed">Couldn\'t load this report\'s settings.</string>
+    <string name="community_details_partial">Some of this report\'s details couldn\'t be loaded.</string>
+    <string name="community_read_failed">Couldn\'t load reports from EmuReady.</string>
     <string name="community_details">Szczegóły</string>
     <string name="community_open_site">Otwórz na emuready.com</string>
     <string name="community_by">Autor: %1$s, %2$s</string>

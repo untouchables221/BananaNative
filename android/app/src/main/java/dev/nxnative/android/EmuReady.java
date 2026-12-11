@@ -59,12 +59,28 @@ final class EmuReady {
         String get() throws IOException;
     }
 
-    /** The site said no: its tRPC code (UNAUTHORIZED, FORBIDDEN, BAD_REQUEST, NOT_FOUND, CONFLICT, TOO_MANY_REQUESTS…, or HTTP_<n>) and its message */
+    /**
+     * The site said no: its tRPC code (UNAUTHORIZED, FORBIDDEN, BAD_REQUEST, NOT_FOUND, CONFLICT, TOO_MANY_REQUESTS…, or HTTP_<n>), its message and the HTTP status
+     * (0 when no answer came). The message is the site's own text: the player is shown the app's words for a read that failed (CommunityUi.whyRead), the log only
+     * failure()
+     */
     static final class ApiException extends IOException {
         private static final long serialVersionUID = 1L;
         final String code;
-        ApiException(String code, String message) { super(message); this.code = code; }
+        final int http;
+        ApiException(String code, String message) { this(code, message, 0); }
+        ApiException(String code, String message, int http) { super(message); this.code = code; this.http = http; }
         boolean signedOut() { return "UNAUTHORIZED".equals(code); }
+    }
+
+    /** A failed call as the log keeps it: the operation, the HTTP status and the error code when they are the site's known kind, never the server's text */
+    static String failure(String op, IOException e) {
+        if (e instanceof ApiException) {
+            ApiException x = (ApiException) e;
+            String code = x.code != null && x.code.matches("[A-Z][A-Z0-9_]{0,39}") ? x.code : "?";
+            return "EmuReady " + op + " failed: " + (x.http > 0 ? "HTTP " + x.http + " " : "") + code;
+        }
+        return "EmuReady " + op + " failed: " + (e == null ? "?" : e.getClass().getSimpleName());
     }
 
     private final Http http;
@@ -90,9 +106,9 @@ final class EmuReady {
     static Object unwrap(Response r) throws ApiException {
         Object root;
         try { root = Json.parse(r.body); }
-        catch (IllegalArgumentException e) { throw new ApiException("HTTP_" + r.code, "EmuReady answered with something that is not JSON (HTTP " + r.code + ")"); }
+        catch (IllegalArgumentException e) { throw new ApiException("HTTP_" + r.code, "EmuReady answered with something that is not JSON (HTTP " + r.code + ")", r.code); }
         Map<String, Object> m = Json.obj(root);
-        if (m == null) throw new ApiException("HTTP_" + r.code, "EmuReady's answer has no result");
+        if (m == null) throw new ApiException("HTTP_" + r.code, "EmuReady's answer has no result", r.code);
         Map<String, Object> err = Json.obj(m, "error");
         if (err != null) {
             Map<String, Object> j = Json.obj(err, "json");
@@ -100,11 +116,11 @@ final class EmuReady {
             Map<String, Object> data = Json.obj(j, "data");
             String code = data == null ? null : Json.str(data, "code");
             String msg = Json.str(j, "message");
-            throw new ApiException(code != null ? code : "HTTP_" + r.code, readable(msg));
+            throw new ApiException(code != null ? code : "HTTP_" + r.code, readable(msg), r.code);
         }
-        if (r.code < 200 || r.code >= 300) throw new ApiException("HTTP_" + r.code, "EmuReady answered HTTP " + r.code);
+        if (r.code < 200 || r.code >= 300) throw new ApiException("HTTP_" + r.code, "EmuReady answered HTTP " + r.code, r.code);
         Map<String, Object> data = Json.obj(Json.obj(m, "result"), "data");
-        if (data == null) throw new ApiException("HTTP_" + r.code, "EmuReady's answer has no result");
+        if (data == null) throw new ApiException("HTTP_" + r.code, "EmuReady's answer has no result", r.code);
         return data.containsKey("json") ? data.get("json") : data;
     }
 
@@ -382,7 +398,35 @@ final class EmuReady {
                 "deviceIds", deviceIds == null || deviceIds.isEmpty() ? null : deviceIds, "socIds", socIds == null || socIds.isEmpty() ? null : socIds), true));
     }
 
-    Listing listing(String id) throws IOException { return listing(Json.obj(query("listings.byId", map("id", id), true))); }
+    Listing listing(String id) throws IOException {
+        Map<String, Object> m = Json.obj(query("listings.byId", map("id", id), true));
+        if (m == null || Json.str(m, "id") == null) throw new ApiException("NOT_FOUND", "EmuReady's answer has no report", 200);
+        return listing(m);
+    }
+
+    /**
+     * What a report's Details shows (CommunityUi.details): listings.byId gives its fields, the bn_settings one among them, and the account's vote. When that read
+     * fails the report from the list is what is known: if it already carries this app's settings (Community.of, its notes' line) only the extras are missing and the
+     * comparison and Apply stay; if it carries none, its settings could not be loaded (they may be in the field), which is not the same as a report without settings
+     */
+    static final class Details {
+        enum Kind { FULL, EXTRAS_MISSING, SETTINGS_MISSING }
+        final Kind kind;
+        final Listing listing;   // the full report, or the one from the list
+        final IOException error;  // the failed read, null when FULL
+        private Details(Kind kind, Listing listing, IOException error) { this.kind = kind; this.listing = listing; this.error = error; }
+        static Details of(Listing brief, Listing full, IOException error) {
+            if (error == null && full != null) return new Details(Kind.FULL, full, null);
+            IOException e = error != null ? error : new ApiException("NOT_FOUND", "no report", 0);
+            return new Details(Community.of(brief) != null ? Kind.EXTRAS_MISSING : Kind.SETTINGS_MISSING, brief, e);
+        }
+    }
+
+    /** A report's details (Details): never throws for a failed read, which the result names */
+    Details details(Listing brief) {
+        try { return Details.of(brief, listing(brief.id), null); }
+        catch (IOException e) { return Details.of(brief, null, e); }
+    }
 
     List<FieldDef> fields(String entryId) throws IOException { return fieldDefs(query("customFieldDefinitions.getByEmulator", map("emulatorId", entryId), false)); }
 

@@ -1608,6 +1608,9 @@
     <string name="community_other_version">Створено з іншою версією шейдерів: налаштування можуть діяти інакше.</string>
     <string name="community_other_version_long">Створено в додатку %1$s, де шейдери будуються інакше: тут ці налаштування можуть не давати такого самого результату.</string>
     <string name="community_no_settings">У цьому звіті немає налаштувань із цього додатка.</string>
+    <string name="community_settings_failed">Couldn\'t load this report\'s settings.</string>
+    <string name="community_details_partial">Some of this report\'s details couldn\'t be loaded.</string>
+    <string name="community_read_failed">Couldn\'t load reports from EmuReady.</string>
     <string name="community_details">Деталі</string>
     <string name="community_open_site">Відкрити на emuready.com</string>
     <string name="community_by">Автор: %1$s, %2$s</string>

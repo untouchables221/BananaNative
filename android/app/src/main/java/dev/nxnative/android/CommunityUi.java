@@ -576,6 +576,15 @@ final class CommunityUi {
         return m == null || m.isEmpty() ? e.toString() : m;
     }
 
+    /** A failed read (the reports, a report's details) as the player reads it: the app's own words, never the site's text, which only the log names (logFailure) */
+    static String whyRead(IOException e) {
+        if (e instanceof EmuReady.ApiException && !"TOO_MANY_REQUESTS".equals(((EmuReady.ApiException) e).code)) return Tx.s(R.string.community_read_failed);
+        return why(e);
+    }
+
+    /** A failed call in the log: the operation, the HTTP status and the error code (EmuReady.failure), never the server's text */
+    private static void logFailure(String op, IOException e) { android.util.Log.w("nxnative", EmuReady.failure(op, e)); }
+
     // ---- The page ----
 
     /** Builds the tab into content; again builds the page once more (after an answer or a choice) */
@@ -683,7 +692,7 @@ final class CommunityUi {
         }, (Object v, IOException e) -> {
             if (!id.equals(shownFor)) return;
             loading = false;
-            if (e != null) error = why(e);
+            if (e != null) { logFailure("reports lookup", e); error = whyRead(e); }
             else if (v instanceof EmuReady.Page) { EmuReady.Page p = (EmuReady.Page) v; results.addAll(p.listings); more = p.more; page = want; }
             else {
                 @SuppressWarnings("unchecked") List<EmuReady.GameRef> found = (List<EmuReady.GameRef>) v;
@@ -936,16 +945,40 @@ final class CommunityUi {
                 .setNegativeButton(Tx.s(R.string.common_close), null)
                 .setNeutralButton(Tx.s(R.string.community_open_site), (x, w) -> a.openLink(EmuReady.listingUrl(brief.id))).create();
         d.show();
-        bg(() -> api(a).listing(brief.id), (EmuReady.Listing l, IOException e) -> {
+        fillDetails(a, d, box, g, brief, again);
+    }
+
+    /**
+     * Reads the report (EmuReady.details) and fills its dialog. Only optional extras failed: the comparison and Apply as usual, with a small note. Its settings could
+     * not be loaded: says so, with Retry and Apply off; never the site's own text (logFailure)
+     */
+    private static void fillDetails(MainActivity a, AlertDialog d, LinearLayout box, Game g, EmuReady.Listing brief, Runnable again) {
+        box.removeAllViews();
+        Ui.add(box, busy(a), 8);
+        bg(() -> api(a).details(brief), (EmuReady.Details r, IOException e) -> {
+            EmuReady.Details got = r != null ? r : EmuReady.Details.of(brief, null, e);
+            if (got.error != null) logFailure("listings.byId", got.error);
             box.removeAllViews();
-            EmuReady.Listing full = e == null && l != null ? l : brief;
-            if (e != null) Ui.add(box, Ui.status(a, why(e), R.color.bn_danger), 4);
-            detailsBody(a, d, box, g, full, again);
+            if (got.kind == EmuReady.Details.Kind.SETTINGS_MISSING) {
+                detailsHead(a, box, got.listing);
+                Ui.add(box, Ui.section(a, Tx.s(R.string.community_settings_section)), 12);
+                Ui.add(box, Ui.status(a, Tx.s(R.string.community_settings_failed), R.color.bn_danger), 4);
+                LinearLayout row = Ui.add(box, Ui.row(a), 12);
+                row.addView(Ui.button(a, Tx.s(R.string.community_try_again), Ui.Kind.TONAL, v -> fillDetails(a, d, box, g, brief, again)), Ui.wrap());
+                View gap = new View(a);
+                row.addView(gap, new LinearLayout.LayoutParams(Ui.dp(a, 8), 1));
+                Button apply = Ui.button(a, Tx.s(R.string.community_apply), Ui.Kind.PRIMARY, null);
+                apply.setEnabled(false);
+                row.addView(apply, Ui.wrap());
+                return;
+            }
+            if (got.kind == EmuReady.Details.Kind.EXTRAS_MISSING) Ui.add(box, Ui.small(a, Tx.s(R.string.community_details_partial)), 4);
+            detailsBody(a, d, box, g, got.listing, again);
         });
     }
 
-    private static void detailsBody(MainActivity a, AlertDialog d, LinearLayout box, Game g, EmuReady.Listing l, Runnable again) {
-        String id = g.titleId;
+    /** A report's phone, rating, author, fields and notes: the top of its Details */
+    private static void detailsHead(MainActivity a, LinearLayout box, EmuReady.Listing l) {
         if (l.device != null) Ui.add(box, Ui.body(a, l.device.name() + (l.device.soc == null ? "" : " · " + l.device.soc)), 4);
         if (l.performance != null && l.performance.description != null) Ui.add(box, Ui.small(a, l.performance.description), 2);
         Ui.add(box, Ui.small(a, Tx.s(R.string.community_by, l.author == null ? "?" : l.author, l.day()) + (l.verifiedDeveloper ? " · " + Tx.s(R.string.community_verified_developer) : "")), 2);
@@ -955,6 +988,11 @@ final class CommunityUi {
         }
         String notes = Community.plainNotes(l.notes);
         if (!notes.isEmpty()) Ui.add(box, Ui.body(a, notes), 8);
+    }
+
+    private static void detailsBody(MainActivity a, AlertDialog d, LinearLayout box, Game g, EmuReady.Listing l, Runnable again) {
+        String id = g.titleId;
+        detailsHead(a, box, l);
         Community.Snapshot s = Community.of(l);
         Ui.add(box, Ui.section(a, Tx.s(R.string.community_settings_section)), 12);
         if (s == null) { Ui.add(box, Ui.small(a, Tx.s(R.string.community_no_settings)), 4); return; }

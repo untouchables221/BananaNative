@@ -49,8 +49,24 @@ class CommunitySource(unittest.TestCase):
             self.assertRegex(url, r'^https://(www|accounts|clerk)\.emuready\.com(/|$)', url)
 
     def test_no_secret_in_logs(self):
-        for name, t in (('CommunityUi', self.ui), ('EmuReadyAuth', self.auth), ('EmuReady', self.api)):
+        # one log call: a failed call's operation, HTTP status and error code (EmuReady.failure), never a token or the server's text
+        one = 'android.util.Log.w("nxnative", EmuReady.failure(op, e));'
+        self.assertEqual(self.ui.count(one), 1)
+        for name, t in (('CommunityUi', self.ui.replace(one, '')), ('EmuReadyAuth', self.auth), ('EmuReady', self.api)):
             self.assertIsNone(re.search(r'\b(Native\.note|Log\.[dewiv]|System\.out|printStackTrace)\b', t), name)
+
+    def test_details_failure(self):
+        # Details never shows the site's text: a failed read is the app's words, its settings' failure has Retry and no working Apply
+        fill = re.search(r'private static void fillDetails\(.*?\n    }\n', self.ui, re.S).group(0)
+        self.assertIn('api(a).details(brief)', fill)
+        self.assertNotIn('why(', fill)
+        self.assertNotIn('getMessage', fill)
+        self.assertIn('community_settings_failed', fill)
+        self.assertIn('community_try_again', fill)
+        self.assertIn('apply.setEnabled(false)', fill)
+        self.assertIn('community_details_partial', fill)
+        load = re.search(r'private static void load\(.*?\n    }\n', self.ui, re.S).group(0)
+        self.assertIn('error = whyRead(e)', load, 'a failed lookup is not shown as the site\'s text')
 
     def test_token_kept_encrypted(self):
         self.assertIn('"AndroidKeyStore"', self.ui)

@@ -73,6 +73,8 @@ public final class EmuReadyJvmTest {
         pageSettings();
         ranking();
         fields();
+        detailsFailure();
+        emptyLookup();
         System.out.println("ok " + n);
     }
 
@@ -165,6 +167,72 @@ public final class EmuReadyJvmTest {
         meta.put("switchTitleId", "040074a01bf12000");
         eq("040074A01BF12000", new EmuReady.GameRef("g", "x", meta).titleId(), "a title ID in the game's metadata");
         eq(null, new EmuReady.GameRef("g", "x", Collections.singletonMap("titleId", "nope")).titleId(), "only a real title ID");
+    }
+
+    /** A report's Details when listings.byId fails (a fake server): only the extras lost, or its settings; the log line names the call, status and code, never the text */
+    static void detailsFailure() throws IOException {
+        Recorder r = new Recorder();
+        EmuReady api = new EmuReady(r, () -> null);
+        Community.Snapshot s = new Community.Snapshot("0.3.55", "c", "010015100B514000", null, new Community.Driver("system", null, null, null, null, null), m("upscaler", "fsr1"));
+        EmuReady.Listing withSettings = new EmuReady.Listing("dummy-s2", "g", "t", null, null, Community.notesWith("Made up.", s), "a", "", "APPROVED", 0, 0, 0, null, false,
+                Collections.emptyList());
+        EmuReady.Listing without = new EmuReady.Listing("dummy-s1", "g", "t", null, null, "plain notes", "a", "", "APPROVED", 0, 0, 0, null, false, Collections.emptyList());
+
+        String bad = "{\"error\":{\"json\":{\"message\":\"[{\\\"validation\\\":\\\"uuid\\\",\\\"message\\\":\\\"Invalid uuid\\\",\\\"path\\\":[\\\"id\\\"]}]\","
+                + "\"code\":-32600,\"data\":{\"code\":\"BAD_REQUEST\",\"httpStatus\":400,\"path\":\"listings.byId\"}}}}";
+        r.answer(400, bad);
+        EmuReady.Details d = api.details(withSettings);
+        yes(java.net.URLDecoder.decode(r.last().url, StandardCharsets.UTF_8).contains("listings.byId"), "Details reads listings.byId");
+        eq(EmuReady.Details.Kind.EXTRAS_MISSING, d.kind, "a made-up ID: the report from the list has its settings, so only the extras are missing");
+        yes(d.listing == withSettings, "the list's report is compared and applied");
+        yes(Community.of(d.listing) != null, "its settings are there to compare");
+        eq("Invalid uuid", d.error.getMessage(), "the site's text stays in the exception");
+        String line = EmuReady.failure("listings.byId", d.error);
+        eq("EmuReady listings.byId failed: HTTP 400 BAD_REQUEST", line, "the log line: operation, HTTP status, code");
+        yes(!line.contains("uuid") && !line.contains("Invalid"), "never the server's text");
+
+        r.answer(400, bad);
+        d = api.details(without);
+        eq(EmuReady.Details.Kind.SETTINGS_MISSING, d.kind, "a report whose settings could only be in its fields: they could not be loaded");
+        eq(null, Community.of(d.listing), "nothing to compare or apply");
+
+        r.answer(502, "<html>Bad gateway, internal detail</html>");
+        d = api.details(without);
+        eq(EmuReady.Details.Kind.SETTINGS_MISSING, d.kind, "not JSON");
+        eq("EmuReady listings.byId failed: HTTP 502 HTTP_502", EmuReady.failure("listings.byId", d.error), "a status without a tRPC code");
+        r.answer(200, "{\"result\":{\"data\":{\"json\":null}}}");
+        eq(EmuReady.Details.Kind.SETTINGS_MISSING, api.details(without).kind, "an answer without a report");
+        EmuReady down = new EmuReady((m, u, h, b) -> { throw new java.net.SocketTimeoutException("read timed out at 10.0.0.1"); }, () -> null);
+        d = down.details(withSettings);
+        eq(EmuReady.Details.Kind.EXTRAS_MISSING, d.kind, "no answer: the list's settings still serve");
+        eq("EmuReady listings.byId failed: SocketTimeoutException", EmuReady.failure("listings.byId", d.error), "no answer: the kind of failure, not its text");
+        eq("EmuReady x failed: HTTP 500 ?", EmuReady.failure("x", new EmuReady.ApiException("<b>odd</b>", "m", 500)), "an unknown code is not logged");
+
+        r.answer(200, file("listing-byid.json"));
+        d = api.details(without);
+        eq(EmuReady.Details.Kind.FULL, d.kind, "the read worked");
+        eq(null, d.error, "no error");
+        eq(2, d.listing.fields.size(), "the full report's fields");
+    }
+
+    /** An empty lookup (a fake server) is an empty page or no game, not a failure; a failed lookup is an error, not an empty page */
+    static void emptyLookup() throws IOException {
+        Recorder r = new Recorder();
+        EmuReady api = new EmuReady(r, () -> null);
+        r.answer(200, "{\"result\":{\"data\":{\"json\":{\"listings\":[],\"pagination\":{\"total\":0,\"hasNextPage\":false}}}}}");
+        EmuReady.Page p = api.listings("e", "g", null, null, 1);
+        eq(0, p.listings.size(), "no reports");
+        eq(0L, p.total, "a total of none");
+        yes(!p.more, "no more pages");
+        r.answer(200, "{\"result\":{\"data\":{\"json\":{\"games\":[]}}}}");
+        eq(0, api.findGames(Collections.singletonList(new String[] {"S1", "Nintendo Switch"}), "Game").size(), "not on the site");
+        r.answer(500, "{\"error\":{\"json\":{\"message\":\"boom\",\"data\":{\"code\":\"INTERNAL_SERVER_ERROR\",\"httpStatus\":500}}}}");
+        try { api.listings("e", "g", null, null, 1); throw new AssertionError("no error"); }
+        catch (EmuReady.ApiException e) {
+            eq("INTERNAL_SERVER_ERROR", e.code, "a failed lookup is an error");
+            eq(500, e.http, "with its status");
+            eq("EmuReady reports lookup failed: HTTP 500 INTERNAL_SERVER_ERROR", EmuReady.failure("reports lookup", e), "logged by kind");
+        }
     }
 
     static void calls() throws IOException {

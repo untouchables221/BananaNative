@@ -1598,6 +1598,9 @@
     <string name="community_other_version">Feito com outra versão dos shaders: as configurações podem não significar o mesmo.</string>
     <string name="community_other_version_long">Feito com o app %1$s, que gera os shaders de outro jeito: as configurações podem não ter o mesmo efeito aqui.</string>
     <string name="community_no_settings">Este relato não tem configurações deste app.</string>
+    <string name="community_settings_failed">Couldn\'t load this report\'s settings.</string>
+    <string name="community_details_partial">Some of this report\'s details couldn\'t be loaded.</string>
+    <string name="community_read_failed">Couldn\'t load reports from EmuReady.</string>
     <string name="community_details">Detalhes</string>
     <string name="community_open_site">Abrir no emuready.com</string>
     <string name="community_by">Por %1$s, %2$s</string>

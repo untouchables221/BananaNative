@@ -1630,6 +1630,9 @@
     <string name="community_other_version">أُنشئ بإصدار مظللات آخر: قد لا تعني الإعدادات الشيء نفسه.</string>
     <string name="community_other_version_long">أُنشئ بالتطبيق %1$s الذي تُبنى مظللاته بطريقة مختلفة: قد لا تؤدي الإعدادات النتيجة نفسها هنا.</string>
     <string name="community_no_settings">لا يحتوي هذا التقرير على إعدادات من هذا التطبيق.</string>
+    <string name="community_settings_failed">Couldn\'t load this report\'s settings.</string>
+    <string name="community_details_partial">Some of this report\'s details couldn\'t be loaded.</string>
+    <string name="community_read_failed">Couldn\'t load reports from EmuReady.</string>
     <string name="community_details">التفاصيل</string>
     <string name="community_open_site">فتح على emuready.com</string>
     <string name="community_by">بواسطة %1$s، %2$s</string>

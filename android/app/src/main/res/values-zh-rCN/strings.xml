@@ -1575,6 +1575,9 @@
     <string name="community_other_version">使用其他着色器版本制作：设置含义可能不同。</string>
     <string name="community_other_version_long">使用应用 %1$s 制作，其着色器生成方式不同：这些设置在这里可能不会产生相同效果。</string>
     <string name="community_no_settings">此报告不包含该应用的设置。</string>
+    <string name="community_settings_failed">Couldn\'t load this report\'s settings.</string>
+    <string name="community_details_partial">Some of this report\'s details couldn\'t be loaded.</string>
+    <string name="community_read_failed">Couldn\'t load reports from EmuReady.</string>
     <string name="community_details">详情</string>
     <string name="community_open_site">在 emuready.com 中打开</string>
     <string name="community_by">发布者：%1$s，%2$s</string>

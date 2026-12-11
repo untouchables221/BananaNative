@@ -1586,6 +1586,9 @@
     <string name="community_other_version">Başka bir gölgelendirici sürümüyle yapıldı: ayarlar aynı anlama gelmeyebilir.</string>
     <string name="community_other_version_long">Gölgelendiricileri farklı şekilde oluşturulan %1$s uygulamasıyla yapıldı: ayarlar burada aynı şekilde çalışmayabilir.</string>
     <string name="community_no_settings">Bu raporda bu uygulamaya ait ayar yok.</string>
+    <string name="community_settings_failed">Couldn\'t load this report\'s settings.</string>
+    <string name="community_details_partial">Some of this report\'s details couldn\'t be loaded.</string>
+    <string name="community_read_failed">Couldn\'t load reports from EmuReady.</string>
     <string name="community_details">Detaylar</string>
     <string name="community_open_site">emuready.com\'da aç</string>
     <string name="community_by">Paylaşan: %1$s, %2$s</string>
