@@ -884,6 +884,126 @@ fail:
 #undef FAIL
 }
 
+// vka_spv_ubo_row_mask: a pixel shader's shifted byte-offset row indices into a constant buffer, ANDed with the buffer's length - 1. Qualcomm's proprietary Adreno compiler
+// (driverID 8, E031.47.18.49 on the Adreno 830) miscompiles a dynamic index into a Uniform Block struct's vec4 array (the translator's vec4 data[4096] constant buffers)
+// when the index is a shifted byte address, ((base + 16 k) >> 2) >> 2: words at 16-byte-aligned displacements read 0 or other words while the others read right, so Elden
+// Ring's skin-scattering weights and its directional light colours lost their red and green (corpses and moonlit walls #0000FF). The same chain with its row index masked
+// reads right; for every index inside the array the mask changes nothing (an index past it, undefined in Vulkan, wraps). Taken only in a module with one entry point, a
+// Fragment one, and only the translator's constant buffer reads: an OpAccessChain of exactly three indices (member, row, component) whose base is a Uniform variable of a
+// one-member Block (not BufferBlock) struct, whose member index is the constant 0, whose member is an array of vec4 float32 of a constant power-of-two length >= 2, and
+// whose row index is a 32-bit integer of one of the translator's two shifted byte-offset forms, OpBitcasts between 32-bit integers aside: LDC's (x >> 2) >> 2, and the
+// high word of LDC.64, ((x >> 2) + 1) >> 2. A masked row is an OpBitwiseAnd, which neither form matches, so a second run changes nothing. A malloc'd copy (*out_nw words);
+// NULL with err empty when no chain needs it
+enum { URM_ShiftRightLogical = 194 };
+static uint32_t urm_def(const uint32_t *def, uint32_t bound, uint32_t id) { return id < bound ? def[id] : 0; }
+static int urm_int32(const uint32_t *w, const uint32_t *def, uint32_t bound, uint32_t t) {   // t is a 32-bit OpTypeInt
+    uint32_t d = urm_def(def, bound, t);
+    return d && w[d] == (4u << 16 | OpTypeInt) && w[d + 2] == 32;
+}
+static int urm_const(const uint32_t *w, const uint32_t *def, uint32_t bound, uint32_t id, uint32_t *v) {   // id is an OpConstant of a 32-bit OpTypeInt: its value
+    uint32_t d = urm_def(def, bound, id);
+    if (!d || w[d] != (4u << 16 | OpConstant) || !urm_int32(w, def, bound, w[d + 1])) return 0;
+    *v = w[d + 3]; return 1;
+}
+static uint32_t urm_peel(const uint32_t *w, const uint32_t *def, uint32_t bound, size_t first_fn, uint32_t id) {   // id's definition in a function, past up to 4 OpBitcasts to 32-bit integers (0: none)
+    uint32_t d = urm_def(def, bound, id);
+    for (int k = 0; k < 4 && d >= first_fn && w[d] == (4u << 16 | OpBitcast) && urm_int32(w, def, bound, w[d + 1]); k++) d = urm_def(def, bound, w[d + 3]);
+    return d >= first_fn ? d : 0;
+}
+static uint32_t urm_shr2(const uint32_t *w, const uint32_t *def, uint32_t bound, size_t first_fn, uint32_t id) {   // id is a 32-bit x >> 2, bit-casts aside: its definition (0: not)
+    uint32_t d = urm_peel(w, def, bound, first_fn, id), c;
+    return d && w[d] == (5u << 16 | URM_ShiftRightLogical) && urm_int32(w, def, bound, w[d + 1]) && urm_const(w, def, bound, w[d + 4], &c) && c == 2 ? d : 0;
+}
+static int urm_row(const uint32_t *w, const uint32_t *def, uint32_t bound, size_t first_fn, uint32_t id) {   // id is (x >> 2) >> 2 or ((x >> 2) + 1) >> 2
+    uint32_t s = urm_shr2(w, def, bound, first_fn, id), x, c;
+    if (!s) return 0;
+    if (urm_shr2(w, def, bound, first_fn, w[s + 3])) return 1;
+    x = urm_peel(w, def, bound, first_fn, w[s + 3]);
+    if (!x || w[x] != (5u << 16 | OpIAdd) || !urm_int32(w, def, bound, w[x + 1])) return 0;
+    return (urm_const(w, def, bound, w[x + 4], &c) && c == 1 && urm_shr2(w, def, bound, first_fn, w[x + 3]))
+        || (urm_const(w, def, bound, w[x + 3], &c) && c == 1 && urm_shr2(w, def, bound, first_fn, w[x + 4]));
+}
+uint32_t *vka_spv_ubo_row_mask(const uint32_t *w, size_t nw, size_t *out_nw, char *err, size_t errn) {
+#define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
+    enum { OpTypeArray = 28, OpBitwiseAnd = 199, DecBlock = 2, ExecFragment = 4, NPAIR = 32 };
+    uint32_t *def = NULL; uint8_t *dec = NULL; vec_t hit = {0}, o = {0};   // def[id]: the word its instruction starts at (0: none); dec[id]: bit 0 Block, bit 1 BufferBlock
+    struct { uint32_t ty, mask, id; } pair[NPAIR]; int npair = 0;          // the mask constant of each (index type, mask)
+    if (errn) err[0] = 0;
+    *out_nw = 0;
+    if (nw < 5 || w[0] != 0x07230203) FAIL("not SPIR-V");
+    if (nw > UINT32_MAX) FAIL("module too large");
+    uint32_t bound = w[3];
+    if (!bound || bound > 0x400000) FAIL("invalid ID bound %u", bound);
+    if (!(def = calloc(bound, sizeof *def)) || !(dec = calloc(bound, 1))) FAIL("out of memory");
+    // Pass 1: where each id is defined (the first definition: a body instruction without a result does not replace its operand's), the Block decorations and the entry points
+    size_t first_fn = 0; uint32_t neps = 0, model = 0;
+    for (size_t i = 5; i < nw;) {
+        uint32_t len = w[i] >> 16, op = w[i] & 0xffff, r = 0;
+        if (!len || len > nw - i) FAIL("bad instruction at word %zu", i);
+        if (op == OpFunction && !first_fn) first_fn = i;
+        if (op == OpEntryPoint && !first_fn && len >= 3) { neps++; model = w[i + 1]; }
+        else if (op == OpDecorate && len >= 3 && w[i + 1] < bound) dec[w[i + 1]] |= w[i + 2] == DecBlock ? 1 : w[i + 2] == DecBufferBlock ? 2 : 0;
+        else if (op >= OpTypeVoid && op < OpTypeForwardPointer) r = len >= 2 ? w[i + 1] : 0;
+        else if (first_fn ? !no_result(op) : op == OpVariable || op == OpUndef || (op >= OpConstantTrue && op <= OpSpecConstantOp)) r = len >= 3 ? w[i + 2] : 0;
+        if (r && r < bound && !def[r]) def[r] = (uint32_t)i;
+        i += len;
+    }
+    if (neps != 1 || model != ExecFragment) first_fn = 0;   // not a lone pixel shader: nothing to do
+    // Pass 2: the chains to mask (hit: word, pair)
+    for (size_t i = first_fn; first_fn && i < nw; i += w[i] >> 16) {
+        uint32_t m, n;
+        if (w[i] != (7u << 16 | OpAccessChain)) continue;   // member, row and component
+        uint32_t dv = urm_def(def, bound, w[i + 3]);   // the base: a global Uniform variable of a one-member Block struct
+        if (!dv || dv >= first_fn || (w[dv] & 0xffff) != OpVariable || (w[dv] >> 16) < 4 || w[dv + 3] != SCUniform) continue;
+        uint32_t dp = urm_def(def, bound, w[dv + 1]);
+        if (!dp || w[dp] != (4u << 16 | OpTypePointer) || w[dp + 2] != SCUniform) continue;
+        uint32_t st = w[dp + 3], ds = urm_def(def, bound, st);
+        if (!ds || w[ds] != (3u << 16 | OpTypeStruct) || (dec[st] & 3) != 1) continue;
+        if (!urm_const(w, def, bound, w[i + 4], &m) || m) continue;   // member 0
+        uint32_t da = urm_def(def, bound, w[ds + 2]);   // vec4 float32 data[n], n a power of two
+        if (!da || w[da] != (4u << 16 | OpTypeArray) || !urm_const(w, def, bound, w[da + 3], &n) || n < 2 || (n & (n - 1))) continue;
+        uint32_t dt = urm_def(def, bound, w[da + 2]), df = dt && w[dt] == (4u << 16 | OpTypeVector) && w[dt + 3] == 4 ? urm_def(def, bound, w[dt + 2]) : 0;
+        if (!df || w[df] != (3u << 16 | OpTypeFloat) || w[df + 2] != 32) continue;
+        uint32_t mask = n - 1, di = urm_def(def, bound, w[i + 5]);
+        if (!di || di < first_fn) continue;   // a constant, specialization constant or undefined value: left alone
+        uint32_t ty = w[di + 1];
+        if (!urm_int32(w, def, bound, ty) || !urm_row(w, def, bound, first_fn, w[i + 5])) continue;
+        int p = 0;
+        while (p < npair && !(pair[p].ty == ty && pair[p].mask == mask)) p++;
+        if (p == NPAIR) continue;
+        if (p == npair) { pair[p].ty = ty; pair[p].mask = mask; pair[p].id = 0; npair++; }
+        if (!put(&hit, (uint32_t)i) || !put(&hit, (uint32_t)p)) FAIL("out of memory");
+    }
+    if (!hit.n) { free(def); free(dec); return NULL; }
+    // The masks' constants: the module's own where it has one, else new ones before the first function (after every type and constant)
+    for (size_t i = 5; i < first_fn; i += w[i] >> 16)
+        if (w[i] == (4u << 16 | OpConstant)) for (int p = 0; p < npair; p++) if (!pair[p].id && w[i + 1] == pair[p].ty && w[i + 3] == pair[p].mask) pair[p].id = w[i + 2];
+    if ((uint64_t)bound + npair + hit.n / 2 > UINT32_MAX) FAIL("ID bound overflows");
+    uint32_t nb = bound;
+    for (int p = 0; p < npair; p++) if (!pair[p].id) pair[p].id = nb++;
+    if (!put_n(&o, w, 5)) FAIL("out of memory");
+    size_t h = 0;
+    for (size_t i = 5; i < nw;) {
+        uint32_t len = w[i] >> 16;
+        if (i == first_fn) for (int p = 0; p < npair; p++) if (pair[p].id >= bound) {
+            uint32_t x[] = {4u << 16 | OpConstant, pair[p].ty, pair[p].id, pair[p].mask}; if (!put_n(&o, x, 4)) FAIL("out of memory");
+        }
+        if (h < hit.n && hit.w[h] == i) {
+            uint32_t p = hit.w[h + 1], a = nb++, x[] = {5u << 16 | OpBitwiseAnd, pair[p].ty, a, w[i + 5], pair[p].id};
+            if (!put_n(&o, x, 5)) FAIL("out of memory");
+            size_t at = o.n;
+            if (!put_n(&o, w + i, len)) FAIL("out of memory");
+            o.w[at + 5] = a; h += 2;
+        } else if (!put_n(&o, w + i, len)) FAIL("out of memory");
+        i += len;
+    }
+    o.w[3] = nb; *out_nw = o.n;
+    free(def); free(dec); free(hit.w); return o.w;
+fail:
+    free(def); free(dec); free(hit.w); free(o.w); return NULL;
+#undef FAIL
+}
+
 // vka_spv_gs_link: the pixel shader's inputs a geometry shader does not write. A passthrough geometry shader (SPH word 0 bit 24) hands the rasterizer its input primitive
 // with every vertex attribute as the vertex shader wrote it; the device has no SPV_NV_geometry_shader_passthrough, so the translator emits the vertices itself
 // (EmitterContext gs_passthrough false) and copies the attributes the next stage reads, which it learns only from a linked pixel shader (AttributeUsage.PassthroughAttributes,

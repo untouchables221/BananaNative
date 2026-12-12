@@ -1444,6 +1444,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - Prepare runs out of memory while resuming a shader split with many large archive jobs already scanned. → [Resuming shader discovery can exhaust memory](../reference/shaders.md#resuming-shader-discovery-can-exhaust-memory)
 - An NVN2 menu movie preview is black because the movie enhancement dispatch lacks its shader. → [An NDVE movie pack with two NDSR sections](../reference/shaders.md#an-ndve-movie-pack-with-two-ndsr-sections)
 - the split reports `[RED] N file(s) could not be read` with `BadZipFile: File name in directory 'config/CVarGroups/sys_spec_Full.cfg' and header b'config\\CVarGroups\\sys_spec_Full.cfg' differ`, for nearly every `.pak` in RomFS, and finds a few dozen shaders (`main`'s): Crysis 2 Remastered, 22. → [CryEngine's CPCK shader caches in backslash-named `.pak` archives](../reference/shaders.md#cryengines-cpck-shader-caches-in-backslash-named-pak-archives)
+- (Android, Qualcomm's proprietary driver on Adreno 830) lit surfaces or skin turn pure blue (`#0000FF`): the red and green of a colour a pixel shader reads from a constant buffer at a computed row come out 0 while blue is right, with no validation error. → [Shifted constant buffer rows read 0 in Qualcomm's pixel shaders](../reference/shaders.md#shifted-constant-buffer-rows-read-0-in-qualcomms-pixel-shaders)
 
 ## Cheats on a Switch
 

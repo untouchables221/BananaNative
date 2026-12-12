@@ -43,6 +43,10 @@ uint32_t *vka_spv_gs_link(const uint32_t *gw, size_t gn, const uint32_t *vw, siz
 uint32_t *vka_spv_gs_fill(const uint32_t *w, size_t nw, size_t *out_nw, char *err, size_t errn);
 // True when the sole compute entry point immediately returns.
 int vka_spv_compute_empty(const uint32_t *w, size_t nw);
+// In a module whose one entry point is a Fragment one, AND each shifted byte-offset row index ((x >> 2) >> 2, or ((x >> 2) + 1) >> 2) of a scalar chain into a one-member
+// Uniform Block struct's power-of-two vec4 float32 array (the translator's constant buffers) with the array's length - 1 (Qualcomm's compiler misreads such rows otherwise).
+// A malloc'd copy (*out_nw words), or NULL with err empty when no chain needs it; NULL with a reason in err when the module is malformed. Idempotent
+uint32_t *vka_spv_ubo_row_mask(const uint32_t *w, size_t nw, size_t *out_nw, char *err, size_t errn);
 // A pixel shader's colour outputs: the components each location's stores can write (bit c of comp[loc]), for the colour write mask: 0, or -1 when the module is not read
 int vka_spv_fout_comps(const uint32_t *w, size_t nw, uint8_t comp[8]);
 // Texture-use feedback for the texture pool (vka_spvpatch.c vka_spv_pool_fb): before each read of the pool (a one-index access chain into the sampled-image array at set

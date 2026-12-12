@@ -504,8 +504,18 @@ static void quad_shuffle(uint64_t key, int stage, uint32_t **w, size_t *nb) {
     static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("pixel shader %016llx: shuffles within the quad read through quad operations (helper invocations take part; DM_VK_QUAD_SHUFFLE=0: as built)", (unsigned long long)key);
     free(*w); *w = o; *nb = on_ * 4;
 }
+// A pixel shader's shifted byte-offset row indices into a constant buffer ANDed with its length - 1 (vka_spv_ubo_row_mask: Qualcomm's compiler reads some rows of such an
+// index as 0). DM_VK_UBO_ROW_MASK: 1 on Qualcomm's driver, 0 elsewhere; 0 / 1 to choose (restart). Logged for the first few shaders
+static void ubo_row_mask(uint64_t key, int stage, uint32_t **w, size_t *nb) {
+    if (stage != DMSH_VK_STAGE_FS) return;
+    if (!VKA_ENV("DM_VK_UBO_ROW_MASK", V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY)) return;
+    size_t on = 0; char e[256] = ""; uint32_t *o = vka_spv_ubo_row_mask(*w, *nb / 4, &on, e, sizeof e);
+    if (!o) { if (e[0]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("pixel shader %016llx: constant buffer row indices not masked: %s", (unsigned long long)key, e); } return; }
+    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("pixel shader %016llx: shifted constant buffer row indices masked to the buffer (DM_VK_UBO_ROW_MASK)", (unsigned long long)key);
+    free(*w); *w = o; *nb = on * 4;
+}
 // The library's words for a module, made ready for this device: subgroups of one lane where the stage has none (single_lane), quad shuffles of a pixel shader (quad_shuffle),
-// a geometry shader's empty runs filled (gs_fill)
+// a geometry shader's empty runs filled (gs_fill), a pixel shader's constant buffer row indices masked (ubo_row_mask)
 static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_t *nb) {
     if (e->stage == DMSH_VK_STAGE_FS) {   // a pixel shader's arithmetic into FragDepth keeps its rounding (vka_spv_precise_depth); done here, so libraries already on the phone get it too
         size_t count = 0;
@@ -515,6 +525,7 @@ static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_
     if (e->flags & DMSH_VK_F_SUBGROUP) { single_lane(key, e->stage, w, nb); quad_shuffle(key, e->stage, w, nb); }
     gs_fill(key, e->stage, w, nb);
     vka_tf_prep(key, w, nb);   // a transform feedback capture variant's words get their capture (vka_tf.c; a key of no variant, every library key among them: untouched)
+    ubo_row_mask(key, e->stage, w, nb);
 }
 // A library module's words. With the mesh draws drawn through compute (V.memu, vka_memu.c), a pixel shader of per-primitive inputs is only ever drawn behind the generated
 // vertex shader: every module of it is made from its words with those inputs flat (vka_memu_fs_flat), so the variants and retypes made from them are too
@@ -602,6 +613,7 @@ vka_shader *vka_shader_remap(vka_shader *s, uint64_t map) {
     const dmsh_vk_module *m = ncache < 32 ? vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE) : NULL;
     size_t nb = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
     if (w && (s->e->flags & DMSH_VK_F_SUBGROUP)) single_lane(s->key, s->e->stage, &w, &nb);
+    if (w) ubo_row_mask(s->key, s->e->stage, &w, &nb);
     size_t on = 0; uint32_t *o = w ? vka_spv_input_remap(w, nb / 4, map, &on, &mv, &cs, err, sizeof err) : NULL;
     free(w);
     VkShaderModule mod = VK_NULL_HANDLE;
