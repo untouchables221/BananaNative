@@ -43,6 +43,7 @@ static inline int vka_auto_rules(const vka_auto_in *in, vka_auto_rule *o, int ma
     VKA_AUTO_ADD(t, "DM_VK_SHUFFLE_LDS", 1, NULL);                                                           // vka_shader.c shuffle_plan
     VKA_AUTO_ADD(t, "DM_VK_HALF_BCAST", 1, NULL);                                                            // vka_memu.c half_bcast_plan
     VKA_AUTO_ADD(q && in->prof_one_lane, "DM_VK_ONE_LANE", 1, "the profile's subgroup_one_lane");            // vka_shader.c one_lane_env
+    VKA_AUTO_ADD(q, "DM_VK_CS_PAD_WAVE", 1, NULL);                                                           // vka_shader.c cs_pad_wave
     VKA_AUTO_ADD(q, "DM_VK_GS_FILL", 1, NULL);                                                               // vka_shader.c gs_fill
     VKA_AUTO_ADD(q, "DM_VK_HOSTMEM_ARENA", 1, NULL);                                                         // vka_hostmem.c vka_hostmem_device_callbacks
     VKA_AUTO_ADD(q, "DM_VK_DS_CLEAR_PASS", 1, NULL);                                                         // vka_exec.c vka_clear_outside

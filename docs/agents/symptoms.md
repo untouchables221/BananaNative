@@ -1429,6 +1429,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - A shader scan can be killed while preparing a Unity game with a multi-gigabyte bundle. → [Large UnityFS bundles exhaust memory during Prepare](../reference/shaders.md#large-unityfs-bundles-exhaust-memory-during-prepare)
 - Prepare runs out of memory while resuming a shader split with many large archive jobs already scanned. → [Resuming shader discovery can exhaust memory](../reference/shaders.md#resuming-shader-discovery-can-exhaust-memory)
 - An NVN2 menu movie preview is black because the movie enhancement dispatch lacks its shader. → [An NDVE movie pack with two NDSR sections](../reference/shaders.md#an-ndve-movie-pack-with-two-ndsr-sections)
+- (Android, Qualcomm's proprietary driver on Adreno 830) alternating horizontal black stripes in lighting, with no validation error. → [Small subgroup compute workgroups drop rows on Qualcomm's driver](../reference/shaders.md#small-subgroup-compute-workgroups-drop-rows-on-qualcomms-driver)
 
 ## Cheats on a Switch
 

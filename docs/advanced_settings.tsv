@@ -604,6 +604,7 @@ DM_VK_COALESCE_PCT	developer	Graphics			text			both
 DM_VK_CRUMBS	developer	Diagnostics			text			both							
 DM_VK_CS_ASYNC	developer	Graphics			text			both							
 DM_VK_CS_CACHE_MAX	developer	Memory			text			both							
+DM_VK_CS_PAD_WAVE	developer	Graphics			text		1 with Qualcomm's driver, 0 with others	both							
 DM_VK_CS_SHARED_OVER	developer	Diagnostics			text			both							
 DM_VK_CS_WAIT_MS	developer	Graphics			text			both							
 DM_VK_DEPTH_BOUNDS	developer	Graphics			text			both							

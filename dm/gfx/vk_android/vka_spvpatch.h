@@ -43,6 +43,9 @@ uint32_t *vka_spv_gs_link(const uint32_t *gw, size_t gn, const uint32_t *vw, siz
 uint32_t *vka_spv_gs_fill(const uint32_t *w, size_t nw, size_t *out_nw, char *err, size_t errn);
 // True when the sole compute entry point immediately returns.
 int vka_spv_compute_empty(const uint32_t *w, size_t nw);
+// Pad a compute workgroup along Z to at least min_invocations, returning before the body for the added invocations. A malloc'd copy (*out_nw words), or NULL with
+// err empty when nothing changes or the module cannot safely take an early return; NULL with a reason in err on failure. Requires an existing LocalInvocationId input.
+uint32_t *vka_spv_cs_pad_wave(const uint32_t *w, size_t nw, uint32_t min_invocations, size_t *out_nw, char *err, size_t errn);
 // A pixel shader's colour outputs: the components each location's stores can write (bit c of comp[loc]), for the colour write mask: 0, or -1 when the module is not read
 int vka_spv_fout_comps(const uint32_t *w, size_t nw, uint8_t comp[8]);
 // Texture-use feedback for the texture pool (vka_spvpatch.c vka_spv_pool_fb): before each read of the pool (a one-index access chain into the sampled-image array at set

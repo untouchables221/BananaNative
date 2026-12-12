@@ -279,6 +279,139 @@ int vka_spv_compute_empty(const uint32_t *w, size_t nw) {
     return body == 4;
 }
 
+// Qualcomm's driver can lose workgroup rows when subgroup compute work runs fewer invocations than a wave. Extra Z planes fill the wave but return before the body:
+// x/y/z and LocalInvocationIndex of every original invocation are unchanged. Barriers and built-ins whose meaning would change make the module ineligible.
+uint32_t *vka_spv_cs_pad_wave(const uint32_t *w, size_t nw, uint32_t min_invocations, size_t *out_nw, char *err, size_t errn) {
+#define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
+    enum { OpLine = 8, OpNoLine = 317, OpControlBarrier = 224, OpExecutionModeId = 331, OpUGreaterThanEqual = 174,
+           DecBuiltIn = 11, BILocalInvocationId = 27, LocalSize = 17, LocalSizeId = 38, SCFunction = 7 };
+    vec_t o = {0}, decl = {0};
+    if (errn) err[0] = 0;
+    *out_nw = 0;
+    if (nw < 5 || w[0] != 0x07230203) FAIL("not SPIR-V");
+    uint32_t entry = 0, entries = 0, lid = 0, t_uint = 0, t_bool = 0, t_v3 = 0, p_v3 = 0, p_uint = 0;
+    size_t mode = 0, first_types = nw, first_fn = nw, ep = 0;
+    int unsafe = 0;
+    for (size_t i = 5; i < nw;) {
+        uint32_t len = w[i] >> 16, op = w[i] & 0xffff;
+        if (!len || len > nw - i) FAIL("bad instruction at word %zu", i);
+        if (op == OpEntryPoint && len >= 4 && w[i + 1] == 5) { entry = w[i + 2]; ep = i; entries++; }
+        if (op == OpControlBarrier) unsafe = 1;
+        if ((op == OpDecorate && len >= 4 && w[i + 2] == DecBuiltIn) ||
+            (op == OpMemberDecorate && len >= 5 && w[i + 3] == DecBuiltIn)) {
+            uint32_t bi = w[i + (op == OpDecorate ? 3 : 4)];
+            if (bi == 25 || bi == 28 || bi == 38 || bi == 40) unsafe = 1;   // WorkgroupSize, GlobalInvocationId, NumSubgroups, SubgroupId
+            if (bi == BILocalInvocationId) {
+                if (op != OpDecorate || lid) unsafe = 1;
+                else lid = w[i + 1];
+            }
+        }
+        if (first_types == nw && ((op >= 19 && op <= 39) || op == OpLine || op == OpNoLine)) first_types = i;
+        if (op == OpFunction && first_fn == nw) first_fn = i;
+        i += len;
+    }
+    if (unsafe || entries != 1) return NULL;
+    for (size_t i = 5; i < first_fn;) {
+        uint32_t len = w[i] >> 16, op = w[i] & 0xffff;
+        if ((op == OpExecutionMode || op == OpExecutionModeId) && len >= 3 && w[i + 1] == entry) {
+            if (w[i + 2] == LocalSizeId) return NULL;
+            if (op == OpExecutionMode && w[i + 2] == LocalSize && len == 6) { if (mode) return NULL; mode = i; }
+        }
+        if (op == OpTypeInt && len == 4 && w[i + 2] == 32 && !w[i + 3]) t_uint = w[i + 1];
+        if (op == OpTypeBool && len == 2) t_bool = w[i + 1];
+        if (op == OpTypeVector && len == 4 && t_uint && w[i + 2] == t_uint && w[i + 3] == 3) t_v3 = w[i + 1];
+        if (op == OpTypePointer && len == 4 && w[i + 2] == SCInput) {
+            if (t_uint && w[i + 3] == t_uint) p_uint = w[i + 1];
+            if (t_v3 && w[i + 3] == t_v3) p_v3 = w[i + 1];
+        }
+        i += len;
+    }
+    if (!mode) return NULL;
+    uint32_t lx = w[mode + 3], ly = w[mode + 4], lz = w[mode + 5];
+    uint64_t n = (uint64_t)lx * ly;
+    if (!n || !lz) return NULL;
+    if (n > UINT64_MAX / lz) FAIL("workgroup size overflows");
+    n *= lz;
+    if (n >= min_invocations) return NULL;
+    uint64_t mult = ((uint64_t)min_invocations + n - 1) / n, new_lz = (uint64_t)lz * mult;
+    if (new_lz > 64 || n * mult > 1024) FAIL("padded workgroup exceeds Z=64 or 1024 invocations");
+    int have_lid = 0, in_interface = 0;
+    size_t insert = nw;
+    uint32_t entry_label = 0;
+    int in_entry = 0;
+    for (size_t i = 5; i < nw;) {
+        uint32_t len = w[i] >> 16, op = w[i] & 0xffff;
+        if (op == OpVariable && len >= 4 && w[i + 2] == lid && lid && p_v3 && w[i + 1] == p_v3 && w[i + 3] == SCInput) have_lid = 1;
+        if (op == OpFunction && len == 5) in_entry = w[i + 2] == entry;
+        if (in_entry && op == OpLabel && len == 2) {
+            entry_label = w[i + 1]; insert = i + len;
+            // Debug locations may precede or separate Function variables. No executable instruction may precede these declarations.
+            while (insert < nw) {
+                uint32_t l = w[insert] >> 16, p = w[insert] & 0xffff;
+                if ((p == OpVariable && l >= 4 && w[insert + 3] == SCFunction) || p == OpLine || p == OpNoLine) insert += l;
+                else break;
+            }
+            in_entry = 0;
+        }
+        i += len;
+    }
+    if (lid && !have_lid) FAIL("LocalInvocationId is not an Input variable of type v3uint");
+    // The guard uses this input, so it must join the interface in every SPIR-V version.
+    size_t end = ep + (w[ep] >> 16), j = ep + 3;
+    while (j < end) { uint32_t s = w[j++]; if (!(s & 0xff) || !(s & 0xff00) || !(s & 0xff0000) || !(s & 0xff000000)) break; }
+    for (; j < end; j++) if (w[j] == lid) in_interface = 1;
+    if (!in_interface && (w[ep] >> 16) == 0xffff) FAIL("entry interface is full");
+    if (!entry_label || insert >= nw) FAIL("no compute entry block");
+    // At most five types, the input, two constants and five guard IDs.
+    if (!w[3] || w[3] > UINT32_MAX - 13) FAIL("invalid ID bound");
+    uint32_t nb = w[3];
+    if (!t_uint) { t_uint = nb++; uint32_t x[] = {4u << 16 | OpTypeInt, t_uint, 32, 0}; if (!put_n(&decl, x, 4)) FAIL("out of memory"); }
+    if (!t_v3) { t_v3 = nb++; uint32_t x[] = {4u << 16 | OpTypeVector, t_v3, t_uint, 3}; if (!put_n(&decl, x, 4)) FAIL("out of memory"); }
+    if (!p_v3) { p_v3 = nb++; uint32_t x[] = {4u << 16 | OpTypePointer, p_v3, SCInput, t_v3}; if (!put_n(&decl, x, 4)) FAIL("out of memory"); }
+    if (!t_bool) { t_bool = nb++; uint32_t x[] = {2u << 16 | OpTypeBool, t_bool}; if (!put_n(&decl, x, 2)) FAIL("out of memory"); }
+    if (!p_uint) { p_uint = nb++; uint32_t x[] = {4u << 16 | OpTypePointer, p_uint, SCInput, t_uint}; if (!put_n(&decl, x, 4)) FAIL("out of memory"); }
+    if (!have_lid) { lid = nb++; uint32_t x[] = {4u << 16 | OpVariable, p_v3, lid, SCInput}; if (!put_n(&decl, x, 4)) FAIL("out of memory"); }
+    uint32_t c_two = 0, c_lz = 0;
+    for (size_t i = 5; i < first_fn; i += w[i] >> 16) if ((w[i] & 0xffff) == OpConstant && (w[i] >> 16) == 4 && w[i + 1] == t_uint) {
+        if (w[i + 3] == 2) c_two = w[i + 2];
+        if (w[i + 3] == lz) c_lz = w[i + 2];
+    }
+    if (!c_two) { c_two = nb++; uint32_t x[] = {4u << 16 | OpConstant, t_uint, c_two, 2}; if (!put_n(&decl, x, 4)) FAIL("out of memory"); }
+    if (!c_lz && lz == 2) c_lz = c_two;
+    if (!c_lz) { c_lz = nb++; uint32_t x[] = {4u << 16 | OpConstant, t_uint, c_lz, lz}; if (!put_n(&decl, x, 4)) FAIL("out of memory"); }
+    uint32_t p_z = nb++, z = nb++, oob = nb++, exit = nb++, cont = nb++;
+    uint32_t guard[] = {5u << 16 | OpAccessChain, p_uint, p_z, lid, c_two,
+                        4u << 16 | OpLoad, t_uint, z, p_z,
+                        5u << 16 | OpUGreaterThanEqual, t_bool, oob, z, c_lz,
+                        3u << 16 | OpSelectionMerge, cont, 0,
+                        4u << 16 | OpBranchConditional, oob, exit, cont,
+                        2u << 16 | OpLabel, exit, 1u << 16 | OpReturn, 2u << 16 | OpLabel, cont};
+    if (!put_n(&o, w, 5)) FAIL("out of memory");
+    for (size_t i = 5; i < nw;) {
+        uint32_t len = w[i] >> 16, op = w[i] & 0xffff;
+        if (i == first_types && !have_lid) {
+            uint32_t x[] = {4u << 16 | OpDecorate, lid, DecBuiltIn, BILocalInvocationId};
+            if (!put_n(&o, x, 4)) FAIL("out of memory");
+        }
+        if (i == first_fn && !put_n(&o, decl.w, decl.n)) FAIL("out of memory");
+        if (i == insert && !put_n(&o, guard, sizeof guard / sizeof *guard)) FAIL("out of memory");
+        size_t at = o.n;
+        if (!put_n(&o, w + i, len)) FAIL("out of memory");
+        if (i == ep && !in_interface) {
+            if (!put(&o, lid)) FAIL("out of memory");
+            o.w[at] = (len + 1) << 16 | OpEntryPoint;
+        }
+        if (i == mode) o.w[at + 5] = (uint32_t)new_lz;
+        // The original entry block's successors now have cont as their predecessor.
+        if (op == OpPhi) for (uint32_t k = 4; k < len; k += 2) if (o.w[at + k] == entry_label) o.w[at + k] = cont;
+        i += len;
+    }
+    o.w[3] = nb; *out_nw = o.n; free(decl.w); return o.w;
+fail:
+    free(o.w); free(decl.w); return NULL;
+#undef FAIL
+}
+
 static int is_term(uint32_t op) { return op == OpBranch || op == OpBranchConditional || op == OpSwitch || op == OpKill || op == OpReturn || op == OpReturnValue || op == OpUnreachable || op == OpTerminateInvocation; }
 static int is_annot(uint32_t op) { return op == OpDecorate || op == OpMemberDecorate || op == OpDecorationGroup || op == OpGroupDecorate || op == OpGroupMemberDecorate || op == OpDecorateId || op == OpDecorateString || op == OpMemberDecorateString; }
 // One pass of the rewrite, run twice: the first records in rec where each split block of the input ends, the second gives that to the phis (last) that name such a block

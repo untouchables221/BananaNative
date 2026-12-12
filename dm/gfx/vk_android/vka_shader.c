@@ -504,15 +504,28 @@ static void quad_shuffle(uint64_t key, int stage, uint32_t **w, size_t *nb) {
     static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("pixel shader %016llx: shuffles within the quad read through quad operations (helper invocations take part; DM_VK_QUAD_SHUFFLE=0: as built)", (unsigned long long)key);
     free(*w); *w = o; *nb = on_ * 4;
 }
+// Small subgroup compute workgroups fill a wave on Qualcomm's driver; added Z planes return before the body (vka_spv_cs_pad_wave). Original invocation indices stay intact.
+static void cs_pad_wave(uint64_t key, const dmsh_vk_entry *e, uint32_t **w, size_t *nb) {
+    if (e->stage != DMSH_VK_STAGE_CS || runs_one_lane(key, DMSH_VK_STAGE_CS)) return;
+    if (!VKA_ENV("DM_VK_CS_PAD_WAVE", V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY)) return;
+    uint32_t sg = vka_shader_sg_pin(DMSH_VK_STAGE_CS); if (!sg) sg = V.subgroup_size;
+    uint64_t n = (uint64_t)e->local[0] * e->local[1] * e->local[2];
+    if (!sg || !n || n >= sg) return;
+    if (vka_spv_compute_empty(*w, *nb / 4)) return;   // keep empty_compute's indirect-dispatch elision after prep_words
+    size_t on = 0; char err[256] = ""; uint32_t *o = vka_spv_cs_pad_wave(*w, *nb / 4, sg, &on, err, sizeof err);
+    if (!o) { if (err[0]) { static _Atomic int logged; if (atomic_fetch_add(&logged, 1) < 8) VRED("compute shader %016llx: workgroup not padded to a wave: %s", (unsigned long long)key, err); } return; }
+    static _Atomic int logged; if (atomic_fetch_add(&logged, 1) < 8) VLOG("compute shader %016llx: workgroup %ux%ux%u padded along Z to at least %u invocations (DM_VK_CS_PAD_WAVE)", (unsigned long long)key, e->local[0], e->local[1], e->local[2], sg);
+    free(*w); *w = o; *nb = on * 4;
+}
 // The library's words for a module, made ready for this device: subgroups of one lane where the stage has none (single_lane), quad shuffles of a pixel shader (quad_shuffle),
-// a geometry shader's empty runs filled (gs_fill)
+// small compute workgroups padded to a wave (cs_pad_wave), a geometry shader's empty runs filled (gs_fill)
 static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_t *nb) {
     if (e->stage == DMSH_VK_STAGE_FS) {   // a pixel shader's arithmetic into FragDepth keeps its rounding (vka_spv_precise_depth); done here, so libraries already on the phone get it too
         size_t count = 0;
         uint32_t *precise = vka_spv_precise_depth(*w, *nb / sizeof **w, &count);
         if (precise) { free(*w); *w = precise; *nb = count * sizeof **w; }
     }
-    if (e->flags & DMSH_VK_F_SUBGROUP) { single_lane(key, e->stage, w, nb); quad_shuffle(key, e->stage, w, nb); }
+    if (e->flags & DMSH_VK_F_SUBGROUP) { single_lane(key, e->stage, w, nb); quad_shuffle(key, e->stage, w, nb); cs_pad_wave(key, e, w, nb); }
     gs_fill(key, e->stage, w, nb);
     vka_tf_prep(key, w, nb);   // a transform feedback capture variant's words get their capture (vka_tf.c; a key of no variant, every library key among them: untouched)
 }

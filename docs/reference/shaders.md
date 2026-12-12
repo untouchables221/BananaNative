@@ -2409,3 +2409,10 @@ The opcode fixtures exercise these forms and check the emitted SPIR-V.
 - **Cause:** The NDVE header can advertise an NX-format NDSR section before the Ounce NDSR section and the Rouleau networks.
 - **Fix:** When both sections are present, validate their boundaries and scan each at its own base. Scan the networks within the range given by the header.
 - **Found on:** [Mario Kart 8 Deluxe 4.0.1](../../dm/games/0400152000022000/README.md).
+
+### Small subgroup compute workgroups drop rows on Qualcomm's driver
+
+- **Symptom:** (Android, Qualcomm's proprietary driver on Adreno 830) alternating horizontal black stripes in lighting, with no validation error.
+- **Cause:** a subgroup compute shader with fewer workgroup invocations than the fixed 64-lane subgroup drops alternate workgroup rows on this driver. This is a driver workaround; the compiler's internal cause remains unknown.
+- **Fix:** `vka_spv_cs_pad_wave` (`dm/gfx/vk_android/vka_spvpatch.c`), applied by `prep_words` only to subgroup compute shaders, pads `LocalSize.z` until the workgroup fills the compute subgroup (the pipeline's pin, otherwise the device's subgroup size). Added invocations return when `LocalInvocationId.z >= original LocalSize.z`, after leading Function variables. Original local IDs and `LocalInvocationIndex` stay intact, as do dispatch group counts and shared-memory spill slices. Modules with control barriers, `WorkgroupSize`, `GlobalInvocationId`, `SubgroupId` or `NumSubgroups`, or without literal `LocalSize`, are skipped. A module without a `LocalInvocationId` input gets one (added to the entry interface), while a `LocalInvocationId` that is not a `v3uint` Input variable is skipped; empty modules and one-lane subgroup rewrites are left alone. `DM_VK_CS_PAD_WAVE` defaults to 1 only for `VK_DRIVER_ID_QUALCOMM_PROPRIETARY`; `0` (restart) keeps the original module.
+- **Found on:** Elden Ring Tarnished Edition: Chapel of Anticipation lighting.
