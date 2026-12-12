@@ -788,7 +788,10 @@ int vka_dlss_fsr4(VkCommandBuffer *cbp, vka_img *src, VkFormat sfmt, vka_img *ds
         img_bar2(cb, motion->img, motion->aspect, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
         if (enc_was) vka_enc_start(cb);
-        f4_cleanup();
+        // The commands recorded above are already in cb: this call's caller falls back to FSR 3.1 (or the blit) on this same buffer and submits it, so freeing F's
+        // pipelines, descriptor sets and buffers here would leave those commands pointing at destroyed objects. Leave them allocated, stop entering FSR 4 (state -1
+        // makes f4_ready() answer 0 before anything is recorded), and let this frame be produced by the fallback with F's objects still alive; the allocations are
+        // kept until the process exits, once, which is the price of a failure that cannot be undone in a recording.
         F.state = -1;
         return 0;
     }
