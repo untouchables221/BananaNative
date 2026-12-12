@@ -669,13 +669,30 @@ static long cpu_scale_max_khz(int c) {
     FILE *f = fopen(path, "r"); long v = 0; if (f) { if (fscanf(f, "%ld", &v) != 1) v = 0; fclose(f); }
     return v;
 }
+// cpu_scale_max_khz held for a second: the placement call reads two of them (the fast cluster's core and a middle one) every few seconds, and a sysfs open per call
+// for a reading the thermal daemon changes on a much longer scale is an open per frame's worth of nothing. Measured against the monotonic clock, not a call count
+static long scale_cap_cached(int c) {
+    static struct { int cpu; long khz; struct timespec t; } k[2];
+    static int n;
+    struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
+    for (int i = 0; i < n; i++) {
+        if (k[i].cpu != c) continue;
+        long age_ms = (now.tv_sec - k[i].t.tv_sec) * 1000L + (now.tv_nsec - k[i].t.tv_nsec) / 1000000L;
+        if (age_ms >= 0 && age_ms < 1000) return k[i].khz;
+        k[i].khz = cpu_scale_max_khz(c); k[i].t = now;
+        return k[i].khz;
+    }
+    int s = n < 2 ? n++ : 0;   // two cores are ever asked for; a third takes the first slot
+    k[s].cpu = c; k[s].khz = cpu_scale_max_khz(c); k[s].t = now;
+    return k[s].khz;
+}
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
     static cpu_set_t fast, mid, th_replay, th_other;
     static int ready, distinct, mid_cnt, fast_cpu = -1, mid_cpu = -1, mid_hi_cpu = -1, was_th_fb;
     if (!ready) {
         int n = (int)sysconf(_SC_NPROCESSORS_CONF); if (n > CPU_SETSIZE) n = CPU_SETSIZE;
-        long top = 0;
+        long top = 0, mid_top = 0;
         for (int c = 0; c < n; c++) { long k = cpu_max_khz(c); if (k > top) top = k; }
         if (!top) return -1;   // no cpufreq: leave the scheduler alone
         // Fast: the cores at the top clock. Middle: the others at 75 % of it or more (a mid cluster: 2.8 of 3.19 GHz on a Snapdragon 8 Gen 2, 3.53 of 4.32 on an
@@ -684,7 +701,9 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
         for (int c = 0; c < n; c++) {
             long k = cpu_max_khz(c);
             if (k == top) { CPU_SET(c, &fast); if (fast_cpu < 0) fast_cpu = c; }
-            else if (k * 4 >= top * 3) { CPU_SET(c, &mid); if (mid_cpu < 0) mid_cpu = c; mid_hi_cpu = c; }
+            // The middle cluster's own top core, not the last one the loop reaches: a core's number does not follow its clock, and the dedicated core has to be the
+            // fastest of the cluster or the replay thread moves onto one slower than the encoder's
+            else if (k * 4 >= top * 3) { CPU_SET(c, &mid); if (mid_cpu < 0 || k > mid_top) { mid_top = k; mid_cpu = c; mid_hi_cpu = c; } }
         }
         if (!CPU_COUNT(&mid)) mid = fast;
         distinct = !CPU_EQUAL(&mid, &fast);
@@ -703,7 +722,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
     // reading near the boundary does not move it every call)
     int use_fb = 0;
     if (distinct && mid_cnt >= 4 && fast_cpu >= 0 && mid_cpu >= 0) {
-        long fcap = cpu_scale_max_khz(fast_cpu), mcap = cpu_scale_max_khz(mid_cpu);
+        long fcap = scale_cap_cached(fast_cpu), mcap = scale_cap_cached(mid_cpu);
         if (fcap > 0 && mcap > 0) {
             if (was_th_fb ? (fcap * 10 < mcap * 9) : (fcap * 4 < mcap * 3)) {
                 use_fb = 1;

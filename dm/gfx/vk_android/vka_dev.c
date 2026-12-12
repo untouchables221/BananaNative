@@ -1559,9 +1559,11 @@ void vka_gpu_floor(void) {
         int tcap = s > 75 ? 75 : s;
         if (!was_trelief) {
             was_trelief = 1;
-            VLOG("GPU clock floor: thermal relief on (thermal=%d headroom=%.2f cap=%d%% period=%.1f ms)", th, (double)hr, tcap, cur_per_ms);
+            VLOG("GPU clock floor: thermal relief on (thermal=%d headroom=%.2f cap=%d%% period=%.1f ms auto=%d)", th, (double)hr, tcap, cur_per_ms, mode);
         }
-        s = floor_auto(tcap, f, mode == 1 ? 0.0 : cur_per_ms);
+        // with the automatic floor off (DM_VK_GPU_FLOOR_AUTO=0) only the cap applies: the level the user set is left alone, as it is when the phone is cool.
+        // With it on, the controller aims at the period the game presents at now, not at its shortest one: that is the point of the relief
+        s = mode == 1 ? floor_auto(tcap, f, cur_per_ms) : tcap;
     } else {
         if (was_trelief) {
             was_trelief = 0;
