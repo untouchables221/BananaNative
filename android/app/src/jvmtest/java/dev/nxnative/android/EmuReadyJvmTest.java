@@ -203,7 +203,7 @@ public final class EmuReadyJvmTest {
         eq("EmuReady listings.byId failed: HTTP 502 HTTP_502", EmuReady.failure("listings.byId", d.error), "a status without a tRPC code");
         r.answer(200, "{\"result\":{\"data\":{\"json\":null}}}");
         eq(EmuReady.Details.Kind.SETTINGS_MISSING, api.details(without).kind, "an answer without a report");
-        EmuReady down = new EmuReady((m, u, h, b) -> { throw new java.net.SocketTimeoutException("read timed out at 10.0.0.1"); }, () -> null);
+        EmuReady down = new EmuReady((m, u, h, b) -> { throw new java.net.SocketTimeoutException("read timed out at 192.0.2.1"); }, () -> null);
         d = down.details(withSettings);
         eq(EmuReady.Details.Kind.EXTRAS_MISSING, d.kind, "no answer: the list's settings still serve");
         eq("EmuReady listings.byId failed: SocketTimeoutException", EmuReady.failure("listings.byId", d.error), "no answer: the kind of failure, not its text");
