@@ -61,15 +61,115 @@ static inline int64_t vkfb_alloc(int fd, uint64_t *next, uint64_t n) {
 }
 static inline int vkfb_punch(int fd, uint64_t off, uint64_t n) { return fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, (off_t)off, (off_t)n) ? -errno : 0; }
 static inline int vkfb_zero_page(const void *p) { const uint64_t *w = (const uint64_t *)p; uint64_t o = 0; for (int i = 0; i < VKFB_PG / 8; i++) o |= w[i]; return !o; }
-// Pages of [a, a + 4096 k) with data: pagemap bits 63 (present) or 62 (swapped). pm < 0, or a read that fails: every page counts (the zero check still skips empty ones)
-static inline void vkfb_touched(int pm, uintptr_t a, size_t k, uint8_t *t) {
-    uint64_t e[512];
-    for (size_t i = 0; i < k;) {
-        size_t m = k - i < 512 ? k - i : 512;
-        ssize_t r = pm >= 0 ? pread(pm, e, m * 8, (off_t)((a / VKFB_PG + i) * 8)) : -1;
-        for (size_t j = 0; j < m; j++) t[i + j] = r != (ssize_t)(m * 8) || (e[j] >> 62) != 0;
-        i += m;
+// Check /proc/swaps text: returns 1 only when readable non-empty content has no active swap devices (header line only).
+static inline int vkfb_swaps_empty_str(const char *s) {
+    if (!s || !*s) return 0;
+    int lines = 0;
+    const char *p = s;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        int has_non_ws = 0;
+        for (size_t i = 0; i < len; i++) {
+            char c = p[i];
+            if (c != ' ' && c != '\t' && c != '\r') { has_non_ws = 1; break; }
+        }
+        if (has_non_ws && ++lines > 1) return 0;
+        p = nl ? nl + 1 : p + len;
     }
+    return lines == 1;
+}
+static inline int vkfb_swaps_empty(void) {
+    int fd = open("/proc/swaps", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    char buf[4096]; size_t have = 0; ssize_t n = 0;
+    while (have + 1 < sizeof buf && (n = read(fd, buf + have, sizeof buf - 1 - have)) > 0) have += (size_t)n;
+    close(fd);
+    if (n < 0 || have + 1 >= sizeof buf) return 0;
+    buf[have] = 0;
+    return vkfb_swaps_empty_str(buf);
+}
+// Core touched-page evaluator parameterized by OS page size, optional synthetic OS-page mincore vector (NULL -> live mincore(2)),
+// and optional swaps_empty override (< 0 -> query /proc/swaps). Safe against 16 KiB OS pages, unaligned 4 KiB sub-ranges, and swap reclaim TOCTOU.
+static inline void vkfb_touched_eval(int pm, uintptr_t a, size_t k, uint8_t *t, size_t os_pg,
+                                     const uint8_t *mc_in, size_t mc_n, int swaps_override) {
+    if (!k) return;
+    if (os_pg < VKFB_PG || (os_pg % VKFB_PG) != 0 || (a & (VKFB_PG - 1)) != 0 ||
+        k > SIZE_MAX / VKFB_PG || a > UINTPTR_MAX - k * (uintptr_t)VKFB_PG) {
+        memset(t, 1, k);
+        return;
+    }
+    uintptr_t end = a + k * (uintptr_t)VKFB_PG;
+    uintptr_t a_lo = (a / os_pg) * os_pg;
+    uintptr_t rem = end % os_pg;
+    uintptr_t a_hi = rem ? end + (os_pg - rem) : end;
+    if (a_hi < end) { memset(t, 1, k); return; }
+    size_t nos = (size_t)((a_hi - a_lo) / os_pg);
+    if (!nos || (mc_in && mc_n < nos)) { memset(t, 1, k); return; }
+
+    uint8_t mc_stk[513], os_stk[513];
+    uint8_t *mc_heap = nos > sizeof mc_stk ? malloc(nos) : NULL;
+    uint8_t *os_heap = nos > sizeof os_stk ? malloc(nos) : NULL;
+    if (nos > sizeof mc_stk && (!mc_heap || !os_heap)) {
+        free(mc_heap); free(os_heap); memset(t, 1, k); return;
+    }
+    uint8_t *mc_vec = mc_heap ? mc_heap : mc_stk;
+    uint8_t *os_t = os_heap ? os_heap : os_stk;
+
+    const char *mc_env = getenv("DM_MEM_FILEBACK_MINCORE");
+    int want_mc = mc_in != NULL || !mc_env || strcmp(mc_env, "0") != 0;
+    int mc_ok = 0;
+    if (mc_in) {
+        for (size_t p = 0; p < nos; p++) mc_vec[p] = mc_in[p] & 1;
+        mc_ok = 1;
+    } else if (want_mc && nos <= SIZE_MAX / os_pg && mincore((void *)a_lo, nos * os_pg, (unsigned char *)mc_vec) == 0) {
+        for (size_t p = 0; p < nos; p++) mc_vec[p] &= 1;
+        mc_ok = 1;
+    } else {
+        memset(mc_vec, 0, nos);
+    }
+
+    int swaps_cached = swaps_override;
+    for (size_t p = 0; p < nos;) {
+        if (mc_ok && mc_vec[p]) { os_t[p++] = 1; continue; }
+        size_t p0 = p;
+        while (p < nos && (!mc_ok || !mc_vec[p])) p++;
+        if (pm >= 0) {
+            uint64_t e[512];
+            for (size_t q = p0; q < p;) {
+                size_t m = p - q < 512 ? p - q : 512;
+                ssize_t r = pread(pm, e, m * 8, (off_t)((a_lo / os_pg + q) * 8));
+                if (r == (ssize_t)(m * 8)) {
+                    for (size_t j = 0; j < m; j++) os_t[q + j] = (e[j] & ((UINT64_C(1) << 63) | (UINT64_C(1) << 62))) != 0;
+                } else {
+                    uint8_t fb = 1;
+                    if (mc_ok) {
+                        if (swaps_cached < 0) swaps_cached = vkfb_swaps_empty();
+                        fb = swaps_cached ? 0 : 1;
+                    }
+                    for (size_t j = 0; j < m; j++) os_t[q + j] = fb;
+                }
+                q += m;
+            }
+        } else {
+            uint8_t fb = 1;
+            if (mc_ok) {
+                if (swaps_cached < 0) swaps_cached = vkfb_swaps_empty();
+                fb = swaps_cached ? 0 : 1;
+            }
+            for (size_t q = p0; q < p; q++) os_t[q] = fb;
+        }
+    }
+    for (size_t i = 0; i < k; i++) {
+        size_t p = (size_t)(((a + i * (uintptr_t)VKFB_PG) - a_lo) / os_pg);
+        t[i] = os_t[p];
+    }
+    free(mc_heap); free(os_heap);
+}
+// Pages of [a, a + 4096 k) with data: resident via mincore(2) or pagemap PM_PRESENT/PM_SWAP; if pagemap fails/unreadable, skip only when /proc/swaps is empty.
+static inline void vkfb_touched(int pm, uintptr_t a, size_t k, uint8_t *t) {
+    long os_pg = sysconf(_SC_PAGESIZE);
+    vkfb_touched_eval(pm, a, k, t, os_pg > 0 ? (size_t)os_pg : 0, NULL, 0, -1);
 }
 // The raw system calls (vka_mem.c defines mmap / mremap over them for its protection snapshot: the swap's own calls are not marked)
 static inline void *vkfb_mremap_to(void *from, size_t n, uintptr_t to) { long r = syscall(__NR_mremap, from, n, n, MREMAP_MAYMOVE | MREMAP_FIXED, to); return r == -1 ? MAP_FAILED : (void *)r; }

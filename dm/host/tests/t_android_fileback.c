@@ -122,6 +122,73 @@ int main(void) {
     CHECK(vkfb_cut(&u, 0x30000, 0x40000, o, 4) == 1 && o[0].fd == 9 && !vkfb_tab_uses(&u, 9) && vkfb_tab_uses(&u, 7), "file 9's last piece out: its file can close");
     CHECK(vkfb_cut(&u, 0, 0x100000, o, 4) == 2 && u.n == 0 && !vkfb_tab_uses(&u, 7), "everything");
     free(u.p); free(tab.p);
+
+    // 16 KiB OS page mincore mapping, unaligned 4 KiB chunk bases, and pagemap/swaps fallback against reclaim races
+    {
+        CHECK(vkfb_swaps_empty_str("") == 0 && vkfb_swaps_empty_str(NULL) == 0, "swaps_empty rejects unreadable/empty");
+        CHECK(vkfb_swaps_empty_str("Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n") == 1, "swaps_empty accepts header-only /proc/swaps");
+        CHECK(vkfb_swaps_empty_str("Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/dev/block/zram0                         partition\t6553596\t1024\t-2\n") == 0,
+              "swaps_empty rejects active swap device");
+
+        uint8_t out[16];
+        // Aligned 16 KiB pages: 1 resident OS page -> four 4 KiB chunks (1,1,1,1), zero quarter-page loss
+        const uint8_t mc16_a[2] = {1, 0};
+        memset(out, 0xAA, sizeof out);
+        vkfb_touched_eval(-1, (uintptr_t)0x100000, 8, out, 16384, mc16_a, 2, 1);
+        const uint8_t want16_a[8] = {1, 1, 1, 1, 0, 0, 0, 0};
+        CHECK(memcmp(out, want16_a, 8) == 0, "16K aligned mincore expands resident OS page to 1,1,1,1");
+
+        // Unaligned 4 KiB base inside 16 KiB OS pages: chunks 0..2 in OS page 0 (0), chunks 3..5 in OS page 1 (1)
+        const uint8_t mc16_u[2] = {0, 1};
+        memset(out, 0xAA, sizeof out);
+        vkfb_touched_eval(-1, (uintptr_t)0x101000, 6, out, 16384, mc16_u, 2, 1);
+        const uint8_t want16_u[6] = {0, 0, 0, 1, 1, 1};
+        CHECK(memcmp(out, want16_u, 6) == 0, "16K unaligned 4K base maps constituent chunks to containing OS pages");
+
+        // Unsupported OS page sizes fall back cleanly to full scan
+        memset(out, 0, sizeof out);
+        vkfb_touched_eval(-1, (uintptr_t)0x100000, 4, out, 2048, mc16_a, 2, 1);
+        CHECK(out[0] == 1 && out[1] == 1 && out[2] == 1 && out[3] == 1, "os_pg < 4K falls back to full scan");
+        memset(out, 0, sizeof out);
+        vkfb_touched_eval(-1, (uintptr_t)0x100000, 4, out, 6144, mc16_a, 2, 1);
+        CHECK(out[0] == 1 && out[1] == 1 && out[2] == 1 && out[3] == 1, "non-multiple os_pg falls back to full scan");
+
+        // pm < 0 with active swap device -> full scan (fail safe); empty swaps -> mincore skip allowed
+        memset(out, 0, sizeof out);
+        vkfb_touched_eval(-1, (uintptr_t)0x100000, 8, out, 16384, mc16_a, 2, 0);
+        const uint8_t want_all1[8] = {1, 1, 1, 1, 1, 1, 1, 1};
+        CHECK(memcmp(out, want_all1, 8) == 0, "pm < 0 with active swap scans ambiguous mincore==0 pages");
+
+        // Synthetic /proc/self/pagemap on 16 KiB OS pages:
+        //   OS page 0: mincore=0, PTE=PM_SWAP     -> 1,1,1,1
+        //   OS page 1: mincore=0, PTE=PM_PRESENT  -> 1,1,1,1
+        //   OS page 2: mincore=1, PTE=0           -> 1,1,1,1 (short-circuited by mincore==1)
+        //   OS page 3: mincore=0, PTE=0           -> 0,0,0,0 (genuinely untouched)
+        int spm_err = 0, spm = vkfb_open(dir, &spm_err);
+        CHECK(spm >= 0, "synthetic pagemap file");
+        if (spm >= 0) {
+            uint64_t ptes[8] = {0};
+            ptes[4] = UINT64_C(1) << 62;   // PM_SWAP for OS page at 0x10000 / 16384 = 4
+            ptes[5] = UINT64_C(1) << 63;   // PM_PRESENT
+            ptes[6] = 0;                   // resident per mincore
+            ptes[7] = 0;                   // genuinely untouched
+            CHECK(pwrite(spm, ptes, sizeof ptes, 0) == (ssize_t)sizeof ptes, "write synthetic pagemap");
+            const uint8_t mc_pm[4] = {0, 0, 1, 0};
+            memset(out, 0xAA, sizeof out);
+            vkfb_touched_eval(spm, (uintptr_t)0x10000, 16, out, 16384, mc_pm, 4, 0);
+            const uint8_t want_pm[16] = {1,1,1,1, 1,1,1,1, 1,1,1,1, 0,0,0,0};
+            CHECK(memcmp(out, want_pm, 16) == 0, "ambiguous mincore==0 disambiguated via pagemap PM_SWAP/PM_PRESENT vs 0");
+
+            // Short/EOF pread on OS page 3 with active swap -> must fall back to 1 (no swapped page skipped)
+            CHECK(ftruncate(spm, 7 * 8 + 4) == 0, "truncate last PTE short");
+            memset(out, 0xAA, sizeof out);
+            vkfb_touched_eval(spm, (uintptr_t)0x10000, 16, out, 16384, mc_pm, 4, 0);
+            CHECK(memcmp(out, want_all1, 8) == 0 && out[12] == 1 && out[15] == 1,
+                  "short pread with active swap falls back to full scan");
+            close(spm);
+        }
+    }
+
     close(fd); if (pm >= 0) close(pm);
     printf("t_android_fileback: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
