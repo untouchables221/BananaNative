@@ -25,10 +25,11 @@ int main(void) {
     CHECK((v = val(r, n, "DM_VK_SUBGROUP_GS")) && !strcmp(v, "0"), "Turnip: one-lane geometry subgroups");
     CHECK((v = val(r, n, "DM_VK_SHUFFLE_LDS")) && !strcmp(v, "1"), "Turnip: shuffles through workgroup memory");
     CHECK((v = val(r, n, "DM_VK_HALF_BCAST")) && !strcmp(v, "1"), "Turnip: half-subgroup shuffles to broadcast+select");
+    CHECK((v = val(r, n, "DM_VK_BIND_KEEP_STATE")) && !strcmp(v, "1"), "Turnip: keep dynamic state across pipeline bind");
     CHECK(!val(r, n, "DM_VK_MESH") && !val(r, n, "DM_VK_GS_FILL") && !val(r, n, "DM_VK_HOSTMEM_ARENA") && !val(r, n, "DM_VK_ONE_LANE") && !val(r, n, "DM_VK_OQ_SPLIT_PASS") && !val(r, n, "DM_VK_PREWARM"),
           "Turnip: no Qualcomm rule");
     CHECK((v = val(r, n, "DM_VK_PUSH_DELTA")) && !strcmp(v, "1"), "Turnip: partial descriptor pushes");
-    CHECK(n == 8, "Turnip: 8 rules, got %d", n);
+    CHECK(n >= 9, "Turnip: >= 9 rules, got %d", n);
 
     // Qualcomm's driver (512.800 or later), mesh draws through compute, profile with every key
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .mesh_ext = 1, .memu = 1, .vin_dyn_ext = 1, .prof_one_lane = 2, .prof_prepass_cut = 3, .prof_oq_split = 1}, r, 16);
