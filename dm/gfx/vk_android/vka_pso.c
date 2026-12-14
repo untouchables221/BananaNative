@@ -2277,4 +2277,18 @@ void vka_pso_trim(void) {
     trim_pipelines(&g_cs, VKA_ENV("DM_VK_CS_CACHE_MAX", saver ? 384 : 1024), epoch, "compute");
     trim_libraries(VKA_ENV("DM_VK_GPL_CACHE_MAX", saver ? 1024 : 3072), epoch);
 }
+
+VkResult vka_pso_create_gfx_cached(const VkGraphicsPipelineCreateInfo *ci, VkPipeline *out) {
+    pc_open();
+    VkResult r = vk.vkCreateGraphicsPipelines(V.dev, g_pc, 1, ci, NULL, out);
+    if (!r && *out) __atomic_fetch_add(&g_made, 1, __ATOMIC_RELAXED);
+    return r;
+}
+
+VkResult vka_pso_create_comp_cached(const VkComputePipelineCreateInfo *ci, VkPipeline *out) {
+    pc_open();
+    VkResult r = vk.vkCreateComputePipelines(V.dev, g_pc, 1, ci, NULL, out);
+    if (!r && *out) __atomic_fetch_add(&g_made, 1, __ATOMIC_RELAXED);
+    return r;
+}
 #endif
