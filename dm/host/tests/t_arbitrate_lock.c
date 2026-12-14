@@ -77,7 +77,8 @@ static int g_fails, g_checks;
 static thr_t *new_thread(void) {
     thr_t *t = calloc(1, sizeof *t); assert(t);
     pthread_cond_init(&t->cv, NULL); pthread_cond_init(&t->pcv, NULL);
-    t->started = t->entered = 1; t->prio = 44; t->mask = 7;
+    atomic_init(&t->prio, 44);
+    t->started = t->entered = 1; t->mask = 7;
     pthread_mutex_lock(&G); t->handle = h_new(O_THREAD, t); t->all = g_all; g_all = t; pthread_mutex_unlock(&G);
     return t;
 }
@@ -101,7 +102,7 @@ static call_t *call_start(thr_t *t, int num, uint64_t x0, uint64_t x1, uint64_t 
     assert(!pthread_create(&c->pt, NULL, call_body, c));
     return c;
 }
-static int wait_kind(thr_t *t) { pthread_mutex_lock(&G); int k = t->wkind; pthread_mutex_unlock(&G); return k; }
+static int wait_kind(thr_t *t) { return atomic_load_explicit(&t->wkind, memory_order_acquire); }
 // 1 once the call has returned, 0 once its thread waits with wait kind `kind` (when non-zero), -1 if neither happened within 2 s
 static int call_settle(call_t *c, int kind) {
     for (int i = 0; i < 2000; i++) {
@@ -123,6 +124,84 @@ static void waits_for(const char *what, thr_t *caller, uint32_t owner) {
     s = call_settle(c, 0);
     CHECK(s == 1 && c->r[0] == 0 && atomic_load(w) == caller->handle, "%s: ArbitrateUnlock hands it the lock (%s, result %#llx, word %#x, its handle %#x)",
           what, settled(s), (unsigned long long)c->r[0], atomic_load(w), caller->handle);
+}
+
+typedef struct {
+    thr_t *waiters[4];
+    thr_t *owner;
+    _Atomic uint32_t lock_arb;
+    _Atomic uint32_t lock_cond[4];
+    _Atomic uint32_t key;
+    _Atomic int waiters_done;
+} shard_stress_t;
+
+typedef struct {
+    shard_stress_t *s;
+    int idx;
+} stress_waiter_arg_t;
+
+static void *stress_waiter_body(void *arg) {
+    stress_waiter_arg_t *wa = arg;
+    shard_stress_t *s = wa->s;
+    thr_t *me = s->waiters[wa->idx];
+    pthread_setspecific(g_keythr, me);
+    for (int i = 0; i < 60; i++) {
+        if ((i & 1) == 0) {
+            atomic_store_explicit(&s->lock_arb, s->owner->handle | WAITERS_BIT, memory_order_release);
+            uint64_t r[31] = {s->owner->handle, (uint64_t)&s->lock_arb, me->handle};
+            svc_thread(0x1A, r);
+        } else {
+            atomic_store_explicit(&s->lock_cond[wa->idx], me->handle, memory_order_release);
+            uint64_t r[31] = {(uint64_t)&s->lock_cond[wa->idx], (uint64_t)&s->key, me->handle, 2000000};
+            svc_thread(0x1C, r);
+        }
+    }
+    atomic_fetch_add_explicit(&s->waiters_done, 1, memory_order_release);
+    return NULL;
+}
+
+static void *stress_waker_body(void *arg) {
+    shard_stress_t *s = arg;
+    thr_t *wk = new_thread();
+    pthread_setspecific(g_keythr, wk);
+    int step = 0;
+    while (atomic_load_explicit(&s->waiters_done, memory_order_acquire) < 4 || (step & 15) != 0) {
+        int i = step & 3;
+        uint64_t pr[31] = {s->waiters[i]->handle, (uint64_t)(10 + ((step * 7 + i * 13) % 50))};
+        svc_thread(0x0D, pr);
+        uint64_t u[31] = {(uint64_t)&s->lock_arb};
+        svc_thread(0x1B, u);
+        uint64_t sig[31] = {(uint64_t)&s->key, 4};
+        svc_thread(0x1D, sig);
+        step++;
+        if ((step & 7) == 0) sched_yield();
+    }
+    return NULL;
+}
+
+static void start_by_child_entry(uint64_t arg) {
+    _Atomic int *done = (_Atomic int *)(uintptr_t)arg;
+    dm_thread_service_request();
+    atomic_store_explicit(done, 1, memory_order_release);
+}
+
+typedef struct {
+    _Atomic int child_done;
+    _Atomic int spawn_ok;
+    uint64_t child_handle_out;
+} start_by_starter_arg_t;
+
+static void start_by_starter_entry(uint64_t arg) {
+    start_by_starter_arg_t *a = (start_by_starter_arg_t *)(uintptr_t)arg;
+    static _Alignas(16) uint8_t child_stack[4096];
+    uint64_t cr[31] = {0, (uint64_t)start_by_child_entry, (uint64_t)(uintptr_t)&a->child_done,
+                       (uint64_t)(child_stack + sizeof child_stack), 30, 0};
+    if (svc_thread(0x08, cr) && !cr[0]) {
+        uint32_t ch = (uint32_t)cr[1];
+        a->child_handle_out = ch;
+        uint64_t st[31] = {ch};
+        if (svc_thread(0x09, st) && !st[0]) atomic_store_explicit(&a->spawn_ok, 1, memory_order_release);
+    }
 }
 
 int main(void) {
@@ -210,6 +289,71 @@ int main(void) {
             CHECK(s == 1 && c->r[0] == 0 && atomic_load(lock) == w->handle, "SignalProcessWideKey, lock word naming a thread: ArbitrateUnlock hands it the lock (%s, result %#llx, word %#x)",
                   settled(s), (unsigned long long)c->r[0], atomic_load(lock));
         }
+    }
+
+    // SetThreadPriority while blocked on ArbitrateLock: wake order picks the promoted waiter first
+    {
+        thr_t *owner = new_thread(), *w_lo = new_thread(), *w_hi = new_thread();
+        uint64_t p_lo[31] = {w_lo->handle, 50}, p_hi[31] = {w_hi->handle, 30};
+        assert(svc_thread(0x0D, p_lo) && !p_lo[0]);
+        assert(svc_thread(0x0D, p_hi) && !p_hi[0]);
+        _Atomic uint32_t *w = word_new(owner->handle | WAITERS_BIT);
+        call_t *c_lo = call_start(w_lo, 0x1A, owner->handle, (uint64_t)w, w_lo->handle, 0);
+        call_t *c_hi = call_start(w_hi, 0x1A, owner->handle, (uint64_t)w, w_hi->handle, 0);
+        CHECK(call_settle(c_lo, 1) == 0 && call_settle(c_hi, 1) == 0,
+              "SetThreadPriority vs ArbitrateLock: both waiters enter wait bucket");
+        uint64_t boost[31] = {w_lo->handle, 10};
+        assert(svc_thread(0x0D, boost) && !boost[0]);
+        uint64_t gp[31] = {0, w_lo->handle};
+        assert(svc_thread(0x0C, gp) && !gp[0] && gp[1] == 10);
+        uint64_t u1[31] = {(uint64_t)w}; svc_thread(0x1B, u1);
+        CHECK(call_settle(c_lo, 0) == 1 && c_lo->r[0] == 0 && !wait_kind(w_lo) && wait_kind(w_hi) == 1,
+              "SetThreadPriority vs ArbitrateLock: promoted waiter wakes first (word %#x)", atomic_load(w));
+        uint64_t u2[31] = {(uint64_t)w}; svc_thread(0x1B, u2);
+        CHECK(call_settle(c_hi, 0) == 1 && c_hi->r[0] == 0 && atomic_load(w) == w_hi->handle,
+              "SetThreadPriority vs ArbitrateLock: remaining waiter wakes second (word %#x)", atomic_load(w));
+    }
+
+    // Concurrent TSan stress: reprioritization (0x0D) + lock/cond wakes (0x1A/0x1B/0x1C/0x1D) + StartThread start_by / thr_free races
+    {
+        shard_stress_t st = { .owner = new_thread() };
+        for (int i = 0; i < 4; i++) st.waiters[i] = new_thread();
+        atomic_init(&st.lock_arb, st.owner->handle | WAITERS_BIT);
+        atomic_init(&st.key, 0);
+        atomic_init(&st.waiters_done, 0);
+
+        pthread_t wp[4], waker_pt;
+        stress_waiter_arg_t wargs[4];
+        assert(!pthread_create(&waker_pt, NULL, stress_waker_body, &st));
+        for (int i = 0; i < 4; i++) {
+            wargs[i] = (stress_waiter_arg_t){&st, i};
+            assert(!pthread_create(&wp[i], NULL, stress_waiter_body, &wargs[i]));
+        }
+        int start_by_ok = 0;
+        for (int round = 0; round < 16; round++) {
+            static _Alignas(16) uint8_t starter_stack[4096];
+            start_by_starter_arg_t sa = {0};
+            uint64_t cr[31] = {0, (uint64_t)start_by_starter_entry, (uint64_t)(uintptr_t)&sa,
+                               (uint64_t)(starter_stack + sizeof starter_stack), 50, 0};
+            assert(svc_thread(0x08, cr) && !cr[0]);
+            uint32_t sh = (uint32_t)cr[1];
+            uint64_t go[31] = {sh}; assert(svc_thread(0x09, go) && !go[0]);
+            uint64_t w1[31] = {0, (uint64_t)(uintptr_t)&sh, 1, (uint64_t)-1};
+            assert(svc_thread(0x18, w1) && !w1[0]);
+            // Close starter handle (thr_free clears child->start_by under child->wmu) while child may be in dm_thread_service_request()
+            uint64_t cl1[31] = {sh}; assert(svc_thread(0x16, cl1) && !cl1[0]);
+            uint32_t ch = (uint32_t)sa.child_handle_out;
+            if (ch && atomic_load_explicit(&sa.spawn_ok, memory_order_acquire)) {
+                uint64_t w2[31] = {0, (uint64_t)(uintptr_t)&ch, 1, (uint64_t)-1};
+                assert(svc_thread(0x18, w2) && !w2[0]);
+                uint64_t cl2[31] = {ch}; assert(svc_thread(0x16, cl2) && !cl2[0]);
+                if (atomic_load_explicit(&sa.child_done, memory_order_acquire)) start_by_ok++;
+            }
+        }
+        for (int i = 0; i < 4; i++) pthread_join(wp[i], NULL);
+        pthread_join(waker_pt, NULL);
+        CHECK(start_by_ok == 16 && atomic_load(&st.waiters_done) == 4,
+              "Concurrent TSan stress: wait-bucket prio/wake & start_by/thr_free completed cleanly (%d/16)", start_by_ok);
     }
 
     if (g_fails) printf("FAILED: %d/%d\n", g_fails, g_checks); else printf("all passed: %d/%d\n", g_checks, g_checks);

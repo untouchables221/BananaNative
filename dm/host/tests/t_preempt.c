@@ -44,7 +44,7 @@ static void condition_order(void) {
         pthread_mutex_unlock(&G);
         assert(!pthread_create(&threads[i], NULL, fifo_wait, t));
         for (;;) {
-            pthread_mutex_lock(&G); int waiting = t->wkind == 2; pthread_mutex_unlock(&G);
+            int waiting = atomic_load_explicit(&t->wkind, memory_order_acquire) == 2;
             if (waiting) break;
             usleep(100);
         }
@@ -53,10 +53,8 @@ static void condition_order(void) {
     for (int i = 0; i < 3; i++) {
         atomic_store(&mutex_word, main_handle);
         uint64_t r[32] = {(uint64_t)&condition_key, 1}; svc_thread(0x1D, r);
-        pthread_mutex_lock(&G);
-        assert(fifo_workers[expected[i]].wkind == 1);
+        assert(atomic_load_explicit(&fifo_workers[expected[i]].wkind, memory_order_acquire) == 1);
         assert(atomic_load(&mutex_word) == (main_handle | WAITERS_BIT));
-        pthread_mutex_unlock(&G);
         r[0] = (uint64_t)&mutex_word; svc_thread(0x1B, r);
         while (atomic_load(&fifo_done) != i + 1) usleep(100);
     }
@@ -67,6 +65,7 @@ static void condition_order(void) {
         g_h[t->handle - 0x1000].type = O_FREE; g_h[t->handle - 0x1000].obj = NULL;
         pthread_mutex_unlock(&G);
         pthread_cond_destroy(&t->cv); pthread_cond_destroy(&t->pcv);
+        pthread_cond_destroy(&t->wcv); pthread_mutex_destroy(&t->wmu);
     }
     puts("PASS: condition waiters selected by priority, then FIFO; mutex reacquired before return");
 }
@@ -131,7 +130,7 @@ static int delayed_wake(unsigned delay, int kind, int exclusion) {
     worker_ready = 0;
     pthread_t w, d; assert(!pthread_create(&w, NULL, work, NULL));
     for (;;) {
-        pthread_mutex_lock(&G); int waiting = kind == 0 ? worker_ready : worker.wkind == kind; pthread_mutex_unlock(&G);
+        pthread_mutex_lock(&G); int waiting = kind == 0 ? worker_ready : atomic_load_explicit(&worker.wkind, memory_order_acquire) == kind; pthread_mutex_unlock(&G);
         if (waiting) break;
         usleep(100);
     }
@@ -149,6 +148,7 @@ static int delayed_wake(unsigned delay, int kind, int exclusion) {
     unsigned slot = worker.handle - 0x1000; g_h[slot].type = O_FREE; g_h[slot].obj = NULL;
     pthread_mutex_unlock(&G);
     pthread_cond_destroy(&worker.cv); pthread_cond_destroy(&worker.pcv);
+    pthread_cond_destroy(&worker.wcv); pthread_mutex_destroy(&worker.wmu);
     r[0] = event_read; svc_thread(0x16, r);
     r[0] = event_write; svc_thread(0x16, r);
     int ok = exclusion ? !ordered : ordered;
@@ -174,6 +174,7 @@ static void scope_free(thr_t *t) {
     g_h[t->handle - 0x1000].type = O_FREE; g_h[t->handle - 0x1000].obj = NULL;
     pthread_mutex_unlock(&G);
     pthread_cond_destroy(&t->cv); pthread_cond_destroy(&t->pcv);
+    pthread_cond_destroy(&t->wcv); pthread_mutex_destroy(&t->wmu);
 }
 static void scope_wait(int ev) { uint32_t h = scope_ev[ev][1]; uint64_t r[32] = {0, (uint64_t)&h, 1, (uint64_t)-1}; svc_thread(0x18, r); assert(r[0] == 0); }
 static void scope_signal(int ev) { uint64_t r[32] = {scope_ev[ev][0]}; svc_thread(0x11, r); assert(r[0] == 0); }
@@ -204,7 +205,7 @@ static void *scope_host_lock(void *arg) {   // waits on event 1, then waits for 
     thread_exit(t); return NULL;
 }
 static void scope_until_waiting(thr_t *t) {
-    for (;;) { pthread_mutex_lock(&G); int w = t->wkind == 4; pthread_mutex_unlock(&G); if (w) break; usleep(100); }
+    for (;;) { pthread_mutex_lock(&G); int w = atomic_load_explicit(&t->wkind, memory_order_acquire) == 4; pthread_mutex_unlock(&G); if (w) break; usleep(100); }
 }
 // kind 0: a busy unrelated peer and one woken worker; 1: a dispatcher that wakes the worker; 2: a woken thread that yields to any thread;
 // 3: a woken thread that waits for a host lock the signaller holds (it never returned before that wait counted as blocked)
@@ -337,6 +338,7 @@ static int service_request_start(int calls) {
     unsigned slot = t.handle - 0x1000; g_h[slot].type = O_FREE; g_h[slot].obj = NULL;
     pthread_mutex_unlock(&G);
     pthread_cond_destroy(&t.cv); pthread_cond_destroy(&t.pcv);
+    pthread_cond_destroy(&t.wcv); pthread_mutex_destroy(&t.wmu);
     // Without a request the starter is held to the end, so the flag stays set (the old behaviour of every file system call); with one the worker sees the flag and clears it
     int ok = calls ? !held && seen == 1 && busy == 0 : held && seen == 0 && busy == 1;
     printf("%s: started worker with %d service requests: starter held to its end %d, worker saw the flag %d, flag afterwards %d\n", ok ? "PASS" : "FAIL", calls, held, seen, busy);
