@@ -33,7 +33,7 @@ int main(void) {
     assert(pin_of(LML, 3, 3) == 3 && pin_of(NMN, 0, 0) == 0 && pin_of(NVN_MIN_FILTER_LINEAR_MIPMAP_NEAREST, 15, 15) == 15);
     assert(pin_of(NVN_MIN_FILTER_LINEAR, 3, 3) == -1 && pin_of(NVN_MIN_FILTER_NEAREST, 0, 0) == -1);   // no mip filter: no level is chosen by the clamp
     assert(pin_of(LML, 2, 3) == -1 && pin_of(LML, 0, 1000) == -1);   // a range (an explicit level in the shader picks within it)
-    assert(pin_of(LML, 2.5f, 2.5f) == -1 && pin_of(LML, -1, -1) == -1 && pin_of(LML, 16, 16) == -1 && pin_of(LML, NAN, NAN) == -1);
+    assert(pin_of(LML, 2.5f, 2.5f) == -1 && pin_of(LML, -1, -1) == -1 && pin_of(LML, 16, 16) == -1 && pin_of(LML, NAN, NAN) == 0);   // sampler_lod normalizes NaN lod_min to 0
 
     // An upsample pass (Breath of the Wild's glow, TOTK's 327ae8bbb37f7e51, DKB's ad1a5991aaad135e): renders level 2 of a 5-level chain, its sampler pins level 3.
     // The view of the levels below (0+2) read level 1, a sharper one; the view of level 3 alone reads level 3, as the uncut view would, without the attached level
@@ -81,6 +81,21 @@ int main(void) {
         if (how == 1) assert(pin >= 0 && nl == 1 && l0 == fetched(b, n, pin));
         else assert((pin < 0 || fetched(b, n, pin) == att) && l0 == b && nl == att - b);
     }
+
+    // Disjoint vs overlapping layer ranges for view_of mip trimming:
+    //   2D array layer 2..3 vs attachment layer 0..1 -> disjoint -> full mip chain kept
+    //   2D array layer 1..3 vs attachment layer 2..1 -> overlapping -> trimmed to levels below attachment
+    //   3D texture slice ranges -> stay conservative (trimmed when level overlaps)
+    assert(!fb_view_layers_overlap(0, 2, 2, 0, 1));
+    assert(fb_view_layers_overlap(0, 1, 3, 2, 1));
+    assert(fb_view_layers_overlap(0, 0, 1, 0, UINT32_MAX));
+    assert(fb_view_layers_overlap(1, 2, 2, 0, 1));
+    l0 = 0; nl = 5;
+    if (fb_view_layers_overlap(0, 2, 1, 0, 1)) fb_view_levels(&l0, &nl, 2, -1);
+    assert(l0 == 0 && nl == 5);   // disjoint array layer keeps all 5 mip levels
+    l0 = 0; nl = 5;
+    if (fb_view_layers_overlap(0, 1, 2, 2, 1)) fb_view_levels(&l0, &nl, 2, -1);
+    assert(l0 == 0 && nl == 2);   // overlapping array layer trims below attached level 2
     printf("ok\n");
     return 0;
 }
@@ -88,10 +103,11 @@ int main(void) {
 
 
 def production_functions(source):
-    """fb_samp_pin and fb_view_levels as the production file has them"""
+    """sampler_lod, fb_samp_pin, fb_view_levels, and fb_view_layers_overlap as the production file has them"""
+    lod = source[source.index('static void sampler_lod(const samp_par *p'):source.index('static VkSampler sampler_of(')]
     start = source.index('static int fb_samp_pin(const samp_par *p)')
     end = source.index('static _Thread_local int t_view_sid;')
-    return source[start:end]
+    return lod + source[start:end]
 
 
 class PinnedLevel(unittest.TestCase):
@@ -114,7 +130,8 @@ class PinnedLevel(unittest.TestCase):
     def test_the_draw_passes_its_sampler(self):
         # view_of cuts with fb_view_levels and the binding's sampler; a sampled texture binding hands its sampler ID over, a storage image none
         source = SOURCE.read_text()
-        view_of = source[source.index('static VkImageView view_of('):source.index('int tgt = v && v->set_target')]
+        view_of = source[source.index('static VkImageView view_of('):source.index('return vka_view(')]
+        self.assertIn('fb_view_layers_overlap(', view_of)
         self.assertIn('fb_view_levels(&l0, &nl, g_fb_lv[i], pin)', view_of)
         self.assertIn('fb_pin_of(t_view_sid)', view_of)
         self.assertRegex(DRAW.read_text(), re.compile(r'vka_tex_id_view_samp_rec\(tid, storage \? 0 : r\[i\]\.sid,'))
