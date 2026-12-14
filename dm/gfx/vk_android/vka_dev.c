@@ -1,5 +1,8 @@
 // The Vulkan device of the replay: instance, the one queue, the timeline that fences submissions, the completion thread that runs their CPU-side effects, and scratch memory.
 // Feature and extension choices follow the probe of android/spike (results/honor-pnm-n49.md): placed memory maps, buffer device addresses, update-after-bind arrays, display timing
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #if defined(__ANDROID__)
 #include "vka.h"
 #include <dlfcn.h>
@@ -8,6 +11,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sched.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#include "vka_aff.h"
 #include "vka_fd_alias.h"
 #include "vka_pace.h"
 #include "vka_remap_probe.h"
@@ -1522,5 +1529,47 @@ void vka_kgsl_perf(uint64_t frame, double nf) {
         last[i] = rg[i].value;
     }
     if (o) VLOG("kgsl perf up to frame %llu, a frame:%s", (unsigned long long)frame, line);
+}
+
+static pthread_once_t g_bg_topo_once = PTHREAD_ONCE_INIT;
+static int g_bg_topo_ok;
+static cpu_set_t g_bg_topo_set;
+
+static void bg_topo_init(void) {
+    int n = (int)sysconf(_SC_NPROCESSORS_CONF);
+    if (n != 8) return;
+    long khz[8] = {0}, top = 0; int ntop = 0;
+    for (int c = 0; c < 8; c++) {
+        char p[96]; snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", c);
+        FILE *f = fopen(p, "r");
+        if (f) { if (fscanf(f, "%ld", &khz[c]) != 1) khz[c] = 0; fclose(f); }
+        if (khz[c] > top) { top = khz[c]; ntop = 1; } else if (khz[c] == top && top > 0) ntop++;
+    }
+    if (top <= 0 || ntop != 2) return;
+    CPU_ZERO(&g_bg_topo_set);
+    int added = 0;
+    for (int c = 0; c < 8 && added < 2; c++) {
+        if (khz[c] < top && khz[c] * 4 >= top * 3) { CPU_SET(c, &g_bg_topo_set); added++; }
+    }
+    if (added == 2) g_bg_topo_ok = 1;
+}
+
+__attribute__((visibility("default"))) unsigned nxhost_aff_all_mask(void) {
+    return (unsigned)VKA_ENV("DM_VK_AFF_ALL", 0);
+}
+
+void vka_pin_bg_thread(void) {
+    setpriority(PRIO_PROCESS, 0, 10);
+    unsigned aff_all = nxhost_aff_all_mask();
+    if (aff_all) {
+        if (vka_aff_apply_mask(0, aff_all)) {
+            static _Atomic int nw;
+            if (atomic_fetch_add(&nw, 1) < 4) VRED("sched_setaffinity(bg, %#x): errno %d", aff_all, errno);
+        }
+        return;
+    }
+    if (!VKA_ENV("DM_VK_SM8750_TOPO", VKA_SM8750_TOPO_DEFAULT)) return;
+    pthread_once(&g_bg_topo_once, bg_topo_init);
+    if (g_bg_topo_ok) sched_setaffinity(0, sizeof g_bg_topo_set, &g_bg_topo_set);
 }
 #endif
