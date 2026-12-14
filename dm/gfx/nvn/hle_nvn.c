@@ -1690,10 +1690,40 @@ NVN(nvnCommandBufferCopyCommands, void, NVNcommandBuffer *c, int n, const NVNcom
     }
 }
 static size_t rec_expand(const uint8_t *rec_, uint8_t *out);
-// A block of canonical records the host builds from control lists (rec_linear): grows by doubling
+// A block of canonical records the host builds from control lists (rec_linear): pooled up to 4 MiB per block
+enum { REC_POOL_MAX = 16, REC_POOL_INIT_CAP = 262144, REC_POOL_MAX_BYTES = 4 * 1024 * 1024 };
 typedef struct { uint8_t *buf; size_t n, cap; } rec_blk;
+static pthread_mutex_t g_rec_pool_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { uint8_t *buf; size_t cap; } g_rec_pool[REC_POOL_MAX];
+static int g_rec_pool_n;
+static rec_blk rec_blk_take(void) {
+    rec_blk b = {0};
+    pthread_mutex_lock(&g_rec_pool_mu);
+    if (g_rec_pool_n > 0) {
+        g_rec_pool_n--;
+        b.buf = g_rec_pool[g_rec_pool_n].buf;
+        b.cap = g_rec_pool[g_rec_pool_n].cap;
+    }
+    pthread_mutex_unlock(&g_rec_pool_mu);
+    return b;
+}
+void nvn_rec_blk_recycle(void *buf, size_t cap) {
+    if (!buf) return;
+    if (cap >= REC_POOL_INIT_CAP && cap <= REC_POOL_MAX_BYTES) {
+        pthread_mutex_lock(&g_rec_pool_mu);
+        if (g_rec_pool_n < REC_POOL_MAX) {
+            g_rec_pool[g_rec_pool_n].buf = (uint8_t *)buf;
+            g_rec_pool[g_rec_pool_n].cap = cap;
+            g_rec_pool_n++;
+            pthread_mutex_unlock(&g_rec_pool_mu);
+            return;
+        }
+        pthread_mutex_unlock(&g_rec_pool_mu);
+    }
+    free(buf);
+}
 __attribute__((noinline)) static void rec_grow(rec_blk *b, size_t m) {
-    size_t cap = b->cap ? b->cap : 4096; while (cap < b->n + m) cap *= 2;
+    size_t cap = b->cap ? b->cap : REC_POOL_INIT_CAP; while (cap < b->n + m) cap *= 2;
     uint8_t *nb = realloc(b->buf, cap); if (!nb) die("NVN command list: out of memory for a linear copy");
     b->buf = nb; b->cap = cap;
 }
@@ -1706,13 +1736,18 @@ static inline __attribute__((always_inline)) uint8_t *rec_room(rec_blk *b, size_
 // The game's submitting thread runs this for every record it submits (Xenoblade Chronicles X: about 21,000 records, 12,700 of them compact, 500 KB of command memory, a frame),
 // so a record costs few steps: a run of records that stay as they are is copied with one memcpy, and a compact record expands straight into the block (0.52 ms of CPU a frame
 // there instead of 0.68 when each record went through a buffer; docs/reference/frame-rate.md, "Compact records expanded record by record on the game's thread at submit")
-static void rec_linear(rec_blk *b, uint64_t handle) {
+static void rec_linear(rec_blk *b, uint64_t handle, int *has_sync) {
     ctl_iter it = { (const uint8_t *)(uintptr_t)handle, 0 }; uint64_t v; op_hdr h;
     while (ctl_next(&it, &v)) {
         const uint8_t *p = ctl_addr(v), *pe = p + ctl_chunk_bytes(v), *run = p;   // [run, p): records not copied yet
         for (;;) {
             int ok = nvn_piece_record((const void *)(uintptr_t)handle, v, p, pe, &h);
-            if (ok && !rec_compact(h.op)) { p += h.size; continue; }
+            if (ok && !rec_compact(h.op)) {
+                if (has_sync && (h.op == OP_FENCE_SYNC || h.op == OP_WAIT_SYNC || h.op == OP_WAIT_EVENT || h.op == OP_SIGNAL_EVENT || h.op == OP_CALL || h.op == OP_JUMP))
+                    *has_sync = 1;
+                p += h.size;
+                continue;
+            }
             if (p > run) memcpy(rec_room(b, (size_t)(p - run)), run, (size_t)(p - run));
             if (!ok) break;
             b->n += rec_expand(p, rec_free_room(b, REC_EXPAND_MAX));
@@ -1723,7 +1758,7 @@ static void rec_linear(rec_blk *b, uint64_t handle) {
 }
 // Its records in order, ending in OP_END
 uint8_t *nvn_rec_linear(uint64_t handle, size_t *len) {
-    rec_blk b = {0}; rec_linear(&b, handle);
+    rec_blk b = {0}; rec_linear(&b, handle, NULL);
     if (len) *len = b.n;
     return b.buf;
 }
@@ -2319,19 +2354,20 @@ void dm_gfx_suspend(int on) {
 // The block starts at the size recent submissions took (g_rec_hint: the largest, falling by a sixteenth per submission when they shrink), so a submission like the last one fills
 // it without growing it: grown from 4 KB by doubling, Xenoblade Chronicles X's 700 KB took 9 reallocs a frame
 __attribute__((weak)) int mtl_sub_keep(void *block) { (void)block; return 0; }
+__attribute__((weak)) int mtl_sub_keep_ex(void *block, size_t cap, int has_sync) { (void)cap; (void)has_sync; return mtl_sub_keep(block); }
 static size_t g_rec_hint;   // (under g_sub_mu)
 NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h) {
     dm_host_mutex_lock(&g_sub_mu);
     dm_host_work++; mtl_prepare(); dm_host_work--;
     gfx_enter();
     uint64_t t0 = now_ns(), c0 = plat_clock_ns(CLOCK_THREAD_CPUTIME_ID), i0, y0, s0 = thr_sys_ns(); thr_counts(&i0, &y0);
-    rec_blk blk = {0}; uint64_t lh_[16], *lh = n <= 16 ? lh_ : malloc(sizeof *lh * (size_t)n);
+    rec_blk blk = rec_blk_take(); int has_sync = 0; uint64_t lh_[16], *lh = n <= 16 ? lh_ : malloc(sizeof *lh * (size_t)n);
     if (!lh) die("NVN submit: out of memory for %d handles", n);
-    if (g_rec_hint && (blk.buf = malloc(g_rec_hint))) blk.cap = g_rec_hint;
+    if (!blk.buf && g_rec_hint && (blk.buf = malloc(g_rec_hint))) blk.cap = g_rec_hint;
     for (int i = 0; i < n; i++) {   // offsets first: the block moves while it grows
         if (!h[i]) { lh[i] = UINT64_MAX; continue; }
         if (h[i] & 7 || h[i] >= CTL_ADDR_LIMIT) { static int red; if (red++ < 8) LOG("[RED] QueueSubmitCommands: handle %#llx is no command list, not run", (unsigned long long)h[i]); lh[i] = UINT64_MAX; continue; }
-        lh[i] = blk.n; rec_linear(&blk, h[i]);
+        lh[i] = blk.n; rec_linear(&blk, h[i], &has_sync);
     }
     { size_t want = (blk.n + blk.n / 8 + 4095) & ~(size_t)4095; g_rec_hint = want > g_rec_hint ? want : g_rec_hint - g_rec_hint / 16; }
     for (int i = 0; i < n; i++) lh[i] = lh[i] == UINT64_MAX ? 0 : (uint64_t)(uintptr_t)(blk.buf + lh[i]);
@@ -2344,9 +2380,9 @@ NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h)
     mtl_sub_index(lh, n);
     for (int i = 0; i < n; i++) { mtl_exec_rest(lh + i + 1, n - i - 1); mtl_exec((const uint8_t *)(uintptr_t)lh[i]); }
     mtl_exec_rest(NULL, 0);
-    int kept = blk.buf && mtl_sub_keep(blk.buf);
+    int kept = blk.buf && mtl_sub_keep_ex(blk.buf, blk.cap, has_sync);
     mtl_sub_commit();
-    if (!kept) free(blk.buf);
+    if (!kept) nvn_rec_blk_recycle(blk.buf, blk.cap);
     if (lh != lh_) free(lh);
     pthread_mutex_unlock(&g_sub_mu);
     uint64_t dw = now_ns() - t0;

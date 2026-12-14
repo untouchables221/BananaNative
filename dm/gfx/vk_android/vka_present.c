@@ -21,6 +21,7 @@
 #include "vka_present_fit.h"
 #include "vka_ovl.h"
 #include "vka_fgtime.h"
+#include "vka_present_retire.h"
 #include <android/native_window.h>
 #include <dlfcn.h>
 #include <math.h>
@@ -62,7 +63,8 @@ void nxhost_set_window(ANativeWindow *w) {
 // ---------- Swapchain ----------
 enum { NFRAME = 3, MAXIMG = 8, PQ = 8, PRING = 512 };
 static ANativeWindow *g_win; static VkSurfaceKHR g_surf; static VkSwapchainKHR g_swap; static VkFormat g_swap_fmt; static VkExtent2D g_ext;
-static VkImage g_simg[MAXIMG]; static VkSemaphore g_sdone[MAXIMG]; static uint32_t g_nimg;
+static VkImage g_simg[MAXIMG]; static VkSemaphore g_sdone[MAXIMG]; static VkFence g_sfence[MAXIMG]; static uint32_t g_nimg;
+static vkpr_state g_pr;
 static struct { VkCommandBuffer cb; VkFence fence; VkSemaphore acq; vka_img *held; int used; } g_fr[NFRAME];
 static VkCommandPool g_ppool; static unsigned g_fi;
 static uint64_t g_refresh_ns, g_last_desired, g_drawable_ns, g_vsync_ns;   // g_vsync_ns: the latest actual present time (display timing)
@@ -665,19 +667,42 @@ static void ovl_draw(VkCommandBuffer cb, unsigned k, uint32_t idx) {
     if (atomic_load(&g_ostate) == 0) { atomic_store(&g_ostate, 1); VLOG("overlay: drawn by the present (DM_VK_OVERLAY=0: the launcher's views)"); }
 }
 
+static void pr_wait_q(void *ctx) { (void)ctx; vka_queue_idle(); }
+static void pr_lock_pq(void *ctx) { (void)ctx; pthread_mutex_lock(&V.pqmu); }
+static void pr_wait_pq(void *ctx) { (void)ctx; if (!vka_hung() && V.pq && V.pq != V.q) vk.vkQueueWaitIdle(V.pq); }
+static void pr_unlock_pq(void *ctx) { (void)ctx; pthread_mutex_unlock(&V.pqmu); }
+static void pr_wait_fence(void *ctx, uint32_t img, uint64_t tmo) {
+    (void)ctx;
+    if (g_sfence[img]) for (VkResult w; !vka_hung() && (w = vk.vkWaitForFences(V.dev, 1, &g_sfence[img], VK_TRUE, tmo)) == VK_TIMEOUT;) {}
+}
+static void pr_reset_fence(void *ctx, uint32_t img) { (void)ctx; if (g_sfence[img]) vk.vkResetFences(V.dev, 1, &g_sfence[img]); }
+static void pr_destroy_sem(void *ctx, uint32_t img) { (void)ctx; if (g_sdone[img]) { vk.vkDestroySemaphore(V.dev, g_sdone[img], NULL); g_sdone[img] = VK_NULL_HANDLE; } }
+static void pr_destroy_view(void *ctx, uint32_t img) { (void)ctx; if (g_sview[img]) { vk.vkDestroyImageView(V.dev, g_sview[img], NULL); g_sview[img] = VK_NULL_HANDLE; } }
+static void pr_destroy_fence(void *ctx, uint32_t img) { (void)ctx; if (g_sfence[img]) { vk.vkDestroyFence(V.dev, g_sfence[img], NULL); g_sfence[img] = VK_NULL_HANDLE; } }
+static void pr_destroy_swap(void *ctx) { (void)ctx; if (g_swap) { vk.vkDestroySwapchainKHR(V.dev, g_swap, NULL); g_swap = VK_NULL_HANDLE; } }
+static void pr_destroy_surf(void *ctx) { (void)ctx; if (g_surf) { vk.vkDestroySurfaceKHR(V.inst, g_surf, NULL); g_surf = VK_NULL_HANDLE; } }
+
+static const vkpr_ops g_pr_ops = {
+    .wait_q = pr_wait_q,
+    .lock_pq = pr_lock_pq,
+    .wait_pq = pr_wait_pq,
+    .unlock_pq = pr_unlock_pq,
+    .wait_fence = pr_wait_fence,
+    .reset_fence = pr_reset_fence,
+    .destroy_sem = pr_destroy_sem,
+    .destroy_view = pr_destroy_view,
+    .destroy_fence = pr_destroy_fence,
+    .destroy_swapchain = pr_destroy_swap,
+    .destroy_surface = pr_destroy_surf,
+};
+
 static void swap_destroy(int surface_too) {
     if (!V.dev) return;
-    vka_queue_idle();
+    vkpr_drain_queues(&g_pr, &g_pr_ops, NULL);
     if (surface_too) for (unsigned k = 0; k < NFRAME; k++) fsr_free(k);   // the window is gone (the queue is idle); a new one makes them at its own size
     for (int i = 0; i < NFRAME; i++) if (g_fr[i].held) { vka_tex_drop(g_fr[i].held); g_fr[i].held = NULL; }
-    for (uint32_t i = 0; i < g_nimg; i++) {
-        vk.vkDestroySemaphore(V.dev, g_sdone[i], NULL); g_sdone[i] = VK_NULL_HANDLE;
-        if (g_sview[i]) { vk.vkDestroyImageView(V.dev, g_sview[i], NULL); g_sview[i] = VK_NULL_HANDLE; }
-    }
+    vkpr_retire_swapchain(&g_pr, g_nimg, 1, surface_too, &g_pr_ops, NULL);
     g_nimg = 0;
-    if (g_swap) vk.vkDestroySwapchainKHR(V.dev, g_swap, NULL);
-    g_swap = VK_NULL_HANDLE;
-    if (surface_too && g_surf) { vk.vkDestroySurfaceKHR(V.inst, g_surf, NULL); g_surf = VK_NULL_HANDLE; }
 }
 static int swap_create(void) {
     VkSurfaceCapabilitiesKHR caps; VkResult r = vk.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(V.pd, g_surf, &caps);
@@ -717,21 +742,27 @@ static int swap_create(void) {
     VkSwapchainCreateInfoKHR ci = {VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .surface = g_surf, .minImageCount = n, .imageFormat = pick.format, .imageColorSpace = pick.colorSpace,
         .imageExtent = ext, .imageArrayLayers = 1, .imageUsage = usage, .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .preTransform = pre, .compositeAlpha = ca, .presentMode = VK_PRESENT_MODE_FIFO_KHR, .clipped = VK_TRUE, .oldSwapchain = old};
-    if (old) { vka_queue_idle(); }
+    if (old) vkpr_drain_queues(&g_pr, &g_pr_ops, NULL);
     VkSwapchainKHR sw; r = vk.vkCreateSwapchainKHR(V.dev, &ci, NULL, &sw);
     if (old) {
-        for (uint32_t i = 0; i < g_nimg; i++) { vk.vkDestroySemaphore(V.dev, g_sdone[i], NULL); if (g_sview[i]) vk.vkDestroyImageView(V.dev, g_sview[i], NULL); g_sview[i] = VK_NULL_HANDLE; }
-        g_nimg = 0; vk.vkDestroySwapchainKHR(V.dev, old, NULL); g_swap = VK_NULL_HANDLE;
+        g_swap = old;
+        vkpr_retire_swapchain(&g_pr, g_nimg, 1, 0, &g_pr_ops, NULL);
+        g_nimg = 0;
     }
     if (r) { VRED("vkCreateSwapchainKHR %ux%u format %d: %d", ext.width, ext.height, pick.format, r); return 0; }
     g_swap = sw; g_swap_fmt = pick.format; g_ext = ext; g_pre = pre; g_sview_fsr = fsr_wanted() || one_pass_wanted() >= 0;
     if (dev || atomic_load(&g_dev_on)) VLOG("device scaling %s: swapchain %ux%u for the window's %dx%d", dev ? "on" : "off", ext.width, ext.height, g_win_ew, g_win_eh);
     atomic_store(&g_dev_on, dev);
     g_nimg = MAXIMG; vk.vkGetSwapchainImagesKHR(V.dev, sw, &g_nimg, g_simg);
+    if (g_nimg > MAXIMG) g_nimg = MAXIMG;
+    vkpr_reset(&g_pr, V.swap_maint1, V.pq && V.pq != V.q, 100000000ull);
     VkSemaphoreCreateInfo sci = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    VkFenceCreateInfo sfi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     if (rot_rotates(pre) || vka_swap_rb()) rot_ready(pick.format);
     for (uint32_t i = 0; i < g_nimg; i++) {
         vk.vkCreateSemaphore(V.dev, &sci, NULL, &g_sdone[i]);
+        if (V.swap_maint1) { if (vk.vkCreateFence(V.dev, &sfi, NULL, &g_sfence[i])) g_sfence[i] = VK_NULL_HANDLE; }
+        else g_sfence[i] = VK_NULL_HANDLE;
         {   // the rotated copy, the FSR passes and the overlay (ovl_draw) draw into the swapchain image
             VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = g_simg[i], .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = pick.format, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
             if ((r = vk.vkCreateImageView(V.dev, &vi, NULL, &g_sview[i]))) { VRED("swapchain image view %u: %d", i, r); g_sview[i] = VK_NULL_HANDLE; }
@@ -739,7 +770,7 @@ static int swap_create(void) {
     }
     g_refresh_ns = 0;
     if (V.display_timing && vk.vkGetRefreshCycleDurationGOOGLE) { VkRefreshCycleDurationGOOGLE rc; if (!vk.vkGetRefreshCycleDurationGOOGLE(V.dev, sw, &rc)) g_refresh_ns = rc.refreshDuration; }
-    g_last_desired = 0; g_recreate = 0;
+    g_last_desired = 0; g_last_frac = 0; g_vsync_ns = 0; g_recreate = 0;
     g_refresh_n = 0;
     if (g_fg_on) g_fps_set = 0;   // frame generation: the window's frame rate asked for again with the new swapchain (frame_rate), and its refresh read again after it
     VLOG("swapchain %ux%u, %u images, format %d, FIFO, transform %#x (surface %#x%s), refresh %.2f Hz%s", ext.width, ext.height, g_nimg, pick.format, pre, caps.currentTransform,
@@ -876,7 +907,7 @@ static void refresh_poll(void) {
     if (!vk.vkGetRefreshCycleDurationGOOGLE(V.dev, g_swap, &rc) && rc.refreshDuration && rc.refreshDuration != g_refresh_ns) {
         uint64_t a = rc.refreshDuration, b = g_refresh_ns, d = a > b ? a - b : b - a;
         if (b && d * 100 < b) g_refresh_ns = a;
-        else { VLOG("display refresh %.2f Hz", 1e9 / rc.refreshDuration); g_refresh_ns = rc.refreshDuration; g_last_desired = 0; }
+        else { VLOG("display refresh %.2f Hz", 1e9 / rc.refreshDuration); g_refresh_ns = rc.refreshDuration; g_last_desired = 0; g_last_frac = 0; g_vsync_ns = 0; }
     }
     if (g_refresh_n > 300) g_refresh_n = 0;   // settled
 }
@@ -948,6 +979,7 @@ static int present_one(const pq_item *it) {
     if (r == VK_ERROR_OUT_OF_DATE_KHR) { g_recreate = 1; vka_tex_drop(im); return 0; }
     if (r == VK_SUBOPTIMAL_KHR) suboptimal();   // presented this once; the next present recreates when the size or the rotation changed
     if (r && r != VK_SUBOPTIMAL_KHR) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vkAcquireNextImageKHR %d", r); vka_tex_drop(im); return 0; }
+    vkpr_before_present_slot(&g_pr, idx, &g_pr_ops, NULL);
     vk.vkResetFences(V.dev, 1, &g_fr[k].fence);
     VkCommandBuffer cb = g_fr[k].cb; vk.vkResetCommandBuffer(cb, 0);
     VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
@@ -1079,36 +1111,69 @@ static int present_one(const pq_item *it) {
     void vka_qhold_add(int k, uint64_t ns); uint64_t th0 = now_ns();
     r = vka_hung() ? VK_ERROR_DEVICE_LOST : vk.vkQueueSubmit(V.q, 1, &si, g_fr[k].fence);
     uint64_t th1 = now_ns();
+    vka_qhold_add(0, th1 - th0);
+    pthread_mutex_unlock(&V.qmu);
+    vkpr_after_submit(&g_pr, idx, !r);
     VkResult pr = r;
     if (!r) {
         // The image's desired present time, chosen here, after the waits above (the frame's timeline value, a gate, the queue lock) and the submission: chosen before them
         // it could be past already when presented (a wait of up to the gate's 30 ms on Turnip), and a failed submission advanced the next frame's time
         uint64_t want = 0, period = (uint64_t)((it->hold > 0 ? it->hold : it->period) * 1e9);
+        int subv = !g_fg_on && VKA_ENV("DM_VK_PRESENT_SUBVBLANK", 1);
         // With frame generation every image gets a time too, at least one refresh after the one before: a game frame and its generated frames are handed over back to back,
         // and with their hold under 1.5 refreshes (4x at 25 fps: 10 ms) they went out untimed, two landed in one refresh and the compositor dropped one (on the Portal
         // about 48 of 105 a second, mostly generated frames, so the screen showed little more than the game's own rate)
         if (g_fg_on && g_refresh_ns && period < g_refresh_ns) period = g_refresh_ns;
         if (g_refresh_ns && (period > g_refresh_ns * 3 / 2 || g_fg_on)) {   // hold each image for its present period: the panel refreshes faster than the game presents
-            // Each time chained on the one before (vka_fgtime.h vkft_next). A game frame's first image at most one hold from now (DM_LSFG_PACE_GAME, live, on), still a
-            // refresh after the image before: each time chained on the one before, a chain running ahead of the clock was never pulled back, and every image of every later
-            // frame waited that much longer. (Timing it from when the GPU will have made the images, learned from the shown times, fed on itself: a late present thread
-            // learned a longer delay, 26 images a second or 180 ms on Orbitals)
-            // With frame generation the chain of times sits on the panel's refreshes and at least one refresh ahead. Restarted from "now" (a new refresh after a resume:
-            // the 60 Hz mode asked for in place of 120) it kept that phase; with the present's pre-wait the time sent (half a refresh before) fell within a few ms of a
-            // 60 Hz refresh, and the compositor took two images at one refresh and dropped one: 30 a second on screen for minutes, while 60 were presented. The chain goes
-            // on by whole refreshes and keeps the part of a refresh left over (g_last_frac): chained on the rounded time, 60 fps on a 90 Hz panel took 2 refreshes an image.
-            // DM_VK_FG_GRID=0 (live): the time as before (no snap, no floor), to compare the latency the one-refresh floor adds
-            want = vkft_next(&g_last_desired, &g_last_frac, now_ns(), period, g_refresh_ns, g_vsync_ns, g_fg_on, it->first, g_fg_on && it->first ? VKA_ENV("DM_LSFG_PACE_GAME", 1) : 0,
-                             g_fg_on ? VKA_ENV("DM_VK_FG_GRID", 1) : 0);
-            want -= g_refresh_ns / 2;
-        } else g_last_desired = 0;
+            if (subv) {
+                uint64_t now = now_ns();
+                uint64_t step = ((period + g_refresh_ns / 2) / g_refresh_ns) * g_refresh_ns;
+                if (!step) step = g_refresh_ns;
+                uint64_t base = (g_vsync_ns && g_vsync_ns <= now && now - g_vsync_ns < 5000000000ull) ? g_vsync_ns : (g_last_desired ? g_last_desired : now);
+                if (!g_last_desired || now > g_last_desired + 200000000ull) {
+                    uint64_t kr = now > base ? ((now - base + g_refresh_ns - 1) / g_refresh_ns) : 1;
+                    want = base + kr * g_refresh_ns;
+                } else {
+                    want = g_last_desired + step;
+                    if (want < now) {
+                        uint64_t kr = now > base ? ((now - base + g_refresh_ns - 1) / g_refresh_ns) : 1;
+                        want = base + kr * g_refresh_ns;
+                        if (want < g_last_desired + g_refresh_ns) want = g_last_desired + g_refresh_ns;
+                    }
+                }
+                if (want > now + step + g_refresh_ns) {
+                    uint64_t tgt = now + step;
+                    uint64_t kr = tgt > base ? ((tgt - base + g_refresh_ns - 1) / g_refresh_ns) : 1;
+                    want = base + kr * g_refresh_ns;
+                }
+                g_last_desired = want; g_last_frac = 0; want -= g_refresh_ns / 2;
+            } else {
+                // Each time chained on the one before (vka_fgtime.h vkft_next); DM_VK_FG_GRID=0 disables one-refresh snap/floor.
+                want = vkft_next(&g_last_desired, &g_last_frac, now_ns(), period, g_refresh_ns, g_vsync_ns, g_fg_on, it->first, g_fg_on && it->first ? VKA_ENV("DM_LSFG_PACE_GAME", 1) : 0,
+                                 g_fg_on ? VKA_ENV("DM_VK_FG_GRID", 1) : 0);
+                want -= g_refresh_ns / 2;
+            }
+        } else { g_last_desired = 0; g_last_frac = 0; }
         VkPresentTimeGOOGLE pt = {(uint32_t)it->ticket, want};
         VkPresentTimesInfoGOOGLE ptv = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, .swapchainCount = 1, .pTimes = &pt};
-        VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .pNext = V.display_timing ? &ptv : NULL, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_sdone[idx], .swapchainCount = 1, .pSwapchains = &g_swap, .pImageIndices = &idx};
-        pr = vk.vkQueuePresentKHR(V.q, &pi);
+        VkFence pf = g_pr.maint1 && idx < g_nimg ? g_sfence[idx] : VK_NULL_HANDLE;
+        VkSwapchainPresentFenceInfoEXT pfi = {VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_EXT, .pNext = V.display_timing ? &ptv : NULL, .swapchainCount = 1, .pFences = &pf};
+        const void *pnext = pf != VK_NULL_HANDLE ? (const void *)&pfi : (V.display_timing ? (const void *)&ptv : NULL);
+        VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .pNext = pnext, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_sdone[idx], .swapchainCount = 1, .pSwapchains = &g_swap, .pImageIndices = &idx};
+        if (V.pq && V.pq != V.q) {
+            pthread_mutex_lock(&V.pqmu);
+            pr = vk.vkQueuePresentKHR(V.pq, &pi);
+            pthread_mutex_unlock(&V.pqmu);
+        } else {
+            pthread_mutex_lock(&V.qmu);
+            uint64_t tp0 = now_ns();
+            pr = vk.vkQueuePresentKHR(V.q, &pi);
+            vka_qhold_add(1, now_ns() - tp0);
+            pthread_mutex_unlock(&V.qmu);
+        }
+        int armed = (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR) && pf != VK_NULL_HANDLE;
+        vkpr_after_present(&g_pr, idx, armed, pr == VK_ERROR_OUT_OF_DATE_KHR);
     }
-    vka_qhold_add(0, th1 - th0); vka_qhold_add(1, now_ns() - th1);
-    pthread_mutex_unlock(&V.qmu);
     g_fr[k].held = im;
     if (!r) vka_ctl_shot_done(g_fr[k].fence);
     if (r == VK_ERROR_DEVICE_LOST || pr == VK_ERROR_DEVICE_LOST) vka_device_lost(r ? "the present's submission" : "vkQueuePresentKHR");

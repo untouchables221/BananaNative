@@ -3,9 +3,208 @@
 #include <stdio.h>
 #include <string.h>
 #include "../../gfx/vk_android/vka_pace.h"
+#include "../../gfx/vk_android/vka_present_retire.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+enum {
+    EV_WAIT_Q = 1,
+    EV_LOCK_PQ,
+    EV_WAIT_PQ,
+    EV_UNLOCK_PQ,
+    EV_WAIT_FENCE,
+    EV_RESET_FENCE,
+    EV_DESTROY_SEM,
+    EV_DESTROY_VIEW,
+    EV_DESTROY_FENCE,
+    EV_DESTROY_SWAPCHAIN,
+    EV_DESTROY_SURFACE,
+};
+
+typedef struct {
+    int op;
+    uint32_t idx;
+} ev_t;
+
+typedef struct {
+    ev_t ev[256];
+    int n;
+    int pq_locked;
+    int q_idled;
+    int pq_idled;
+    uint8_t fence_wait[VKPR_MAXIMG];
+    uint8_t fence_reset[VKPR_MAXIMG];
+    uint8_t sem_live[VKPR_MAXIMG];
+    uint8_t view_live[VKPR_MAXIMG];
+    uint8_t fence_live[VKPR_MAXIMG];
+    int swap_live;
+    int surf_live;
+    int bad_order;
+} trace_t;
+
+static void push_ev(trace_t *t, int op, uint32_t idx) {
+    if (t->n < 256) t->ev[t->n++] = (ev_t){op, idx};
+}
+
+static void tr_wait_q(void *ctx) {
+    trace_t *t = ctx;
+    if (t->pq_locked) t->bad_order = 1;
+    t->q_idled = 1;
+    push_ev(t, EV_WAIT_Q, 0);
+}
+static void tr_lock_pq(void *ctx) { trace_t *t = ctx; t->pq_locked++; push_ev(t, EV_LOCK_PQ, 0); }
+static void tr_wait_pq(void *ctx) {
+    trace_t *t = ctx;
+    if (!t->pq_locked) t->bad_order = 1;
+    t->pq_idled = 1;
+    push_ev(t, EV_WAIT_PQ, 0);
+}
+static void tr_unlock_pq(void *ctx) {
+    trace_t *t = ctx;
+    if (t->pq_locked <= 0) t->bad_order = 1;
+    t->pq_locked--;
+    push_ev(t, EV_UNLOCK_PQ, 0);
+}
+static void tr_wait_fence(void *ctx, uint32_t i, uint64_t ns) {
+    trace_t *t = ctx; (void)ns;
+    t->fence_wait[i]++;
+    push_ev(t, EV_WAIT_FENCE, i);
+}
+static void tr_reset_fence(void *ctx, uint32_t i) {
+    trace_t *t = ctx;
+    t->fence_reset[i]++;
+    push_ev(t, EV_RESET_FENCE, i);
+}
+static void tr_destroy_sem(void *ctx, uint32_t i) {
+    trace_t *t = ctx;
+    if (!t->q_idled || !t->pq_idled) t->bad_order = 1;
+    if (t->pq_locked) t->bad_order = 1;
+    t->sem_live[i] = 0;
+    push_ev(t, EV_DESTROY_SEM, i);
+}
+static void tr_destroy_view(void *ctx, uint32_t i) {
+    trace_t *t = ctx;
+    t->view_live[i] = 0;
+    push_ev(t, EV_DESTROY_VIEW, i);
+}
+static void tr_destroy_fence(void *ctx, uint32_t i) {
+    trace_t *t = ctx;
+    t->fence_live[i] = 0;
+    push_ev(t, EV_DESTROY_FENCE, i);
+}
+static void tr_destroy_swapchain(void *ctx) {
+    trace_t *t = ctx;
+    for (uint32_t i = 0; i < VKPR_MAXIMG; i++) if (t->sem_live[i] || t->view_live[i] || t->fence_live[i]) t->bad_order = 1;
+    t->swap_live = 0;
+    push_ev(t, EV_DESTROY_SWAPCHAIN, 0);
+}
+static void tr_destroy_surface(void *ctx) {
+    trace_t *t = ctx;
+    if (t->swap_live) t->bad_order = 1;
+    t->surf_live = 0;
+    push_ev(t, EV_DESTROY_SURFACE, 0);
+}
+
+static const vkpr_ops g_ops = {
+    .wait_q = tr_wait_q,
+    .lock_pq = tr_lock_pq,
+    .wait_pq = tr_wait_pq,
+    .unlock_pq = tr_unlock_pq,
+    .wait_fence = tr_wait_fence,
+    .reset_fence = tr_reset_fence,
+    .destroy_sem = tr_destroy_sem,
+    .destroy_view = tr_destroy_view,
+    .destroy_fence = tr_destroy_fence,
+    .destroy_swapchain = tr_destroy_swapchain,
+    .destroy_surface = tr_destroy_surface,
+};
+
+static int find_ev(const trace_t *t, int op, uint32_t idx, int start) {
+    for (int i = start; i < t->n; i++) if (t->ev[i].op == op && t->ev[i].idx == idx) return i;
+    return -1;
+}
+
+static void test_present_retire(void) {
+    {
+        trace_t tr = {0};
+        for (int i = 0; i < 4; i++) tr.sem_live[i] = tr.view_live[i] = 1;
+        tr.swap_live = 1; tr.surf_live = 1;
+
+        vkpr_state st;
+        vkpr_reset(&st, 0, 1, 100000000ull);
+        vkpr_after_submit(&st, 0, 1);
+        vkpr_after_present(&st, 0, 0, 0);
+        vkpr_after_submit(&st, 1, 1);
+        vkpr_after_present(&st, 1, 0, 1);
+        CHECK(st.pq_pending == 1 && st.needs_recreate == 1, "OUT_OF_DATE recorded pending V.pq work");
+
+        vkpr_retire_swapchain(&st, 4, 1, 0, &g_ops, &tr);
+        CHECK(!tr.bad_order && tr.pq_locked == 0 && !tr.swap_live && tr.surf_live == 1,
+              "multi-queue OUT_OF_DATE drained both queues cleanly (%d)", tr.bad_order);
+        int i_wq = find_ev(&tr, EV_WAIT_Q, 0, 0);
+        int i_lpq = find_ev(&tr, EV_LOCK_PQ, 0, 0);
+        int i_wpq = find_ev(&tr, EV_WAIT_PQ, 0, 0);
+        int i_upq = find_ev(&tr, EV_UNLOCK_PQ, 0, 0);
+        int i_dsem = find_ev(&tr, EV_DESTROY_SEM, 0, 0);
+        int i_dsw = find_ev(&tr, EV_DESTROY_SWAPCHAIN, 0, 0);
+        CHECK(i_wq >= 0 && i_lpq > i_wq && i_wpq > i_lpq && i_upq > i_wpq && i_dsem > i_upq && i_dsw > i_dsem,
+              "drain V.q -> lock pqmu -> wait V.pq -> unlock pqmu -> destroy g_sdone -> destroy swapchain");
+    }
+    {
+        trace_t tr = {0};
+        for (int i = 0; i < 4; i++) tr.sem_live[i] = tr.view_live[i] = tr.fence_live[i] = 1;
+        tr.swap_live = 1; tr.surf_live = 1;
+
+        vkpr_state st;
+        vkpr_reset(&st, 1, 1, 100000000ull);
+        CHECK(vkpr_before_present_slot(&st, 0, &g_ops, &tr) == 1, "first use of slot 0 has no prior armed fence");
+        CHECK(tr.fence_wait[0] == 0, "no spurious wait before first use");
+        vkpr_after_submit(&st, 0, 1);
+        vkpr_after_present(&st, 0, 1, 0);
+        vkpr_after_submit(&st, 1, 1);
+        vkpr_after_present(&st, 1, 1, 0);
+
+        vkpr_before_present_slot(&st, 0, &g_ops, &tr);
+        CHECK(tr.fence_wait[0] == 1 && tr.fence_reset[0] == 1 && st.fence_armed[0] == 0,
+              "slot 0 present fence waited and reset on reacquire");
+
+        vkpr_after_submit(&st, 0, 1);
+        vkpr_after_present(&st, 0, 1, 0);
+        vkpr_after_submit(&st, 2, 1);
+        vkpr_after_present(&st, 2, 1, 1);
+
+        int before_retire = tr.n;
+        vkpr_retire_swapchain(&st, 4, 1, 1, &g_ops, &tr);
+        CHECK(!tr.bad_order && tr.pq_locked == 0 && !tr.swap_live && !tr.surf_live,
+              "surface replacement drained V.q/V.pq/fences before destroying swapchain and surface");
+        int i_wf0 = find_ev(&tr, EV_WAIT_FENCE, 0, before_retire);
+        int i_wf1 = find_ev(&tr, EV_WAIT_FENCE, 1, before_retire);
+        int i_wf2 = find_ev(&tr, EV_WAIT_FENCE, 2, before_retire);
+        int i_wf3 = find_ev(&tr, EV_WAIT_FENCE, 3, before_retire);
+        int i_ds0 = find_ev(&tr, EV_DESTROY_SEM, 0, before_retire);
+        int i_dsf = find_ev(&tr, EV_DESTROY_SURFACE, 0, before_retire);
+        CHECK(i_wf0 >= 0 && i_wf1 >= 0 && i_wf2 >= 0 && i_wf3 < 0,
+              "only armed swapchain present fences (0,1,2) waited at retirement");
+        CHECK(i_ds0 > i_wf2 && i_dsf > i_ds0, "semaphores destroyed after armed fence waits, surface destroyed last");
+    }
+    {
+        trace_t tr = {0};
+        for (int i = 0; i < 3; i++) tr.sem_live[i] = tr.view_live[i] = tr.fence_live[i] = 1;
+        tr.swap_live = 1; tr.surf_live = 1;
+        tr.pq_idled = 1;
+
+        vkpr_state st;
+        vkpr_reset(&st, 1, 0, 100000000ull);
+        vkpr_after_submit(&st, 1, 1);
+        vkpr_after_present(&st, 1, 1, 0);
+        vkpr_retire_swapchain(&st, 3, 1, 1, &g_ops, &tr);
+        CHECK(find_ev(&tr, EV_LOCK_PQ, 0, 0) < 0 && find_ev(&tr, EV_WAIT_PQ, 0, 0) < 0,
+              "shared queue does not lock/wait distinct pq");
+        CHECK(tr.fence_wait[1] == 1 && !tr.swap_live && !tr.surf_live && !tr.bad_order,
+              "shared queue still waits armed maint1 fence before destroying semaphore/swapchain/surface");
+    }
+}
 
 int main(void) {
     // intervals: 16.7 ms is 1, 33.3 ms 2, 50 ms 3; a period off the 60 Hz grid by a little rounds; none, too short or too long is 0
@@ -72,6 +271,7 @@ int main(void) {
         CHECK(vkpace_span_pct(-1, keep, on, 1, 0) == 100, "the ADPF floor, switch %d: the span", keep);
     }
 
+    test_present_retire();
     if (fails) { printf("t_android_pace: %d failed\n", fails); return 1; }
     printf("t_android_pace: ok\n");
     return 0;

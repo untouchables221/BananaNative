@@ -61,7 +61,7 @@ static int vka_placed_probe_n(VkDeviceSize n, int adv) {
 static int vka_placed_probe(void) { return vka_placed_probe_n(64 << 10, 0); }
 
 vka_fns vk;
-vka_dev V = {.qmu = PTHREAD_MUTEX_INITIALIZER};
+vka_dev V = {.qmu = PTHREAD_MUTEX_INITIALIZER, .pqmu = PTHREAD_MUTEX_INITIALIZER};
 static int g_state;   // 0 not tried, 1 up, -1 failed
 static int g_fault_on;   // VK_EXT_device_fault enabled (fault_report)
 static pthread_mutex_t g_init_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -120,11 +120,22 @@ static int init_once(void) {
     if (api < VK_API_VERSION_1_3) { VRED("Vulkan instance %u.%u: the replay needs 1.3", VK_API_VERSION_MAJOR(api), VK_API_VERSION_MINOR(api)); return 0; }
     uint32_t ne = 0; vk.vkEnumerateInstanceExtensionProperties(NULL, &ne, NULL);
     VkExtensionProperties *ie = calloc(ne ? ne : 1, sizeof *ie); vk.vkEnumerateInstanceExtensionProperties(NULL, &ne, ie);
-    const char *iext[4]; uint32_t niext = 0;
+    const char *iext[8]; uint32_t niext = 0;
     if (has_ext(ie, ne, VK_KHR_SURFACE_EXTENSION_NAME) && has_ext(ie, ne, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME)) { iext[niext++] = VK_KHR_SURFACE_EXTENSION_NAME; iext[niext++] = VK_KHR_ANDROID_SURFACE_EXTENSION_NAME; V.has_android_surface = 1; }
 #ifdef NX_LINUX   // the window's surface extensions come from the front end (linux/host/front_sdl.c); has_android_surface then means "a surface can be made"
     { extern int nx_linux_vk_instance_exts(const char **out, int max); niext = (uint32_t)nx_linux_vk_instance_exts(iext, 4); V.has_android_surface = niext > 0; }
 #endif
+    int surf_m1 = has_ext(ie, ne, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) &&
+                  has_ext(ie, ne, VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+    if (V.has_android_surface && surf_m1 && niext + 2 <= 8) {
+        int has_sc2 = 0, has_sm1 = 0;
+        for (uint32_t k = 0; k < niext; k++) {
+            if (!strcmp(iext[k], VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) has_sc2 = 1;
+            if (!strcmp(iext[k], VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME)) has_sm1 = 1;
+        }
+        if (!has_sc2) iext[niext++] = VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME;
+        if (!has_sm1) iext[niext++] = VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME;
+    }
     free(ie);
     const char *layer = "VK_LAYER_KHRONOS_validation"; uint32_t nlayer = 0;
     const char *ve = getenv("DM_VK_VALIDATE");
@@ -159,16 +170,18 @@ static int init_once(void) {
       // Sparse residency images (vka_sparse.c) need it all: binding on the replay's queue, 2D residency, the standard block shape (NVN's 64 KB tiles) and strict non-resident reads
       // (an unbound tile reads 0, as an unmapped NVN page). The features are enabled with every other supported one (vkGetPhysicalDeviceFeatures2 below)
       V.sparse_res = pf.sparseBinding && pf.sparseResidencyImage2D && sp->residencyStandard2DBlockShape && sp->residencyNonResidentStrict && V.qf < nq && (qp[V.qf].queueFlags & VK_QUEUE_SPARSE_BINDING_BIT); }
+    uint32_t qcount = V.qf < nq ? qp[V.qf].queueCount : 1;
     free(qp);
     if (V.qf == UINT32_MAX) { VRED("no graphics + compute queue family"); return 0; }
 
     uint32_t nde = 0; vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, NULL);
     VkExtensionProperties *de = calloc(nde ? nde : 1, sizeof *de); vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, de);
-    const char *dext[24]; uint32_t ndext = 0;
+    const char *dext[32]; uint32_t ndext = 0;
     { char q[700]; size_t qn = 0; q[0] = 0;   // the vendor's own extensions (tile properties, render pass transforms ...): what a tiler-specific path could use
       for (uint32_t i = 0; i < nde && qn < sizeof q; i++) if (strstr(de[i].extensionName, "_QCOM_")) qn += (size_t)snprintf(q + qn, sizeof q - qn, " %s", de[i].extensionName + 3);
       if (qn) VLOG("device extensions of the vendor:%s", q); }
     int swap = has_ext(de, nde, VK_KHR_SWAPCHAIN_EXTENSION_NAME), map2 = has_ext(de, nde, VK_KHR_MAP_MEMORY_2_EXTENSION_NAME), placed = map2 && has_ext(de, nde, VK_EXT_MAP_MEMORY_PLACED_EXTENSION_NAME);
+    int x_swm = swap && surf_m1 && has_ext(de, nde, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
     V.display_timing = swap && has_ext(de, nde, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
 #ifdef NX_LINUX
     // Linux: VK_GOOGLE_display_timing is there only when Gamescope's Vulkan layer is (Mesa's X11 and Wayland WSI have none). With present times given through it,
@@ -177,6 +190,7 @@ static int init_once(void) {
     { const char *e = getenv("NX_VK_DISPLAY_TIMING"); if (!(e && *e == '1')) V.display_timing = 0; }
 #endif
     if (swap) dext[ndext++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+    if (x_swm) dext[ndext++] = VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME;
     if (map2) dext[ndext++] = VK_KHR_MAP_MEMORY_2_EXTENSION_NAME;
     if (placed) dext[ndext++] = VK_EXT_MAP_MEMORY_PLACED_EXTENSION_NAME;
     int x_fd = has_ext(de, nde, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
@@ -245,10 +259,11 @@ static int init_once(void) {
     VkPhysicalDeviceFragmentShadingRateFeaturesKHR fvrs = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR};
     VkPhysicalDeviceTransformFeedbackFeaturesEXT fxfb = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TRANSFORM_FEEDBACK_FEATURES_EXT};   // transform feedback (vka_tf.c)
     VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR fpexec = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR};
+    VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT fswm = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT};
     void *chain = placed ? &fmp : NULL;
 #define LINK(on, st) if (on) { (st).pNext = chain; chain = &(st); }
     struct { VkStructureType sType; void *pNext; VkBool32 queuePerfHint; } fph = {(VkStructureType)1000302001};   // VkPhysicalDeviceQueuePerfHintFeaturesQCOM (not in the NDK's headers yet)
-    LINK(x_vin, fvin) LINK(x_rob, frob) LINK(x_i8, fi8) LINK(x_div, fdiv) LINK(x_ph, fph) LINK(x_gpl, fgpl) LINK(x_mesh, fmesh) LINK(x_fault, ffault) LINK(x_vrs, fvrs) LINK(x_pexec, fpexec) LINK(x_xfb, fxfb)
+    LINK(x_vin, fvin) LINK(x_rob, frob) LINK(x_i8, fi8) LINK(x_div, fdiv) LINK(x_ph, fph) LINK(x_gpl, fgpl) LINK(x_mesh, fmesh) LINK(x_fault, ffault) LINK(x_vrs, fvrs) LINK(x_pexec, fpexec) LINK(x_xfb, fxfb) LINK(x_swm, fswm)
 #undef LINK
     VkPhysicalDeviceVulkan13Features f13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, .pNext = chain};
     VkPhysicalDeviceVulkan12Features f12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &f13};
@@ -269,6 +284,7 @@ static int init_once(void) {
     V.divisor = x_div && fdiv.vertexAttributeInstanceRateDivisor; V.logic_op = f2.features.logicOp; V.dual_src = f2.features.dualSrcBlend; V.geom = f2.features.geometryShader;
     V.tess = f2.features.tessellationShader; V.depth_clamp = f2.features.depthClamp; V.pexec = x_pexec && fpexec.pipelineExecutableInfo; V.fill_lines = f2.features.fillModeNonSolid; V.depth_bias_clamp = f2.features.depthBiasClamp;
     V.depth_bounds = f2.features.depthBounds && VKA_ENV("DM_VK_DEPTH_BOUNDS", 1);   // (enabled with the rest of f2; DM_VK_DEPTH_BOUNDS=0: the bounds ignored, as before)
+    V.swap_maint1 = x_swm && fswm.swapchainMaintenance1;
     V.multi_vp = f2.features.multiViewport; V.a2c = 1; V.vstores = f2.features.vertexPipelineStoresAndAtomics; V.fstores = f2.features.fragmentStoresAndAtomics; V.mesh = x_mesh && fmesh.meshShader; V.task = V.mesh && fmesh.taskShader;
     if (!f12.timelineSemaphore || !f13.dynamicRendering) { VRED("the device lacks timeline semaphores (%d) or dynamic rendering (%d)", f12.timelineSemaphore, f13.dynamicRendering); return 0; }
     fxfb.geometryStreams = VK_FALSE; V.xfb = x_xfb && fxfb.transformFeedback;   // transform feedback (vka_tf.c): captures of stream 0 only
@@ -279,8 +295,9 @@ static int init_once(void) {
     V.bda = f12.bufferDeviceAddress; V.uab = f12.descriptorBindingSampledImageUpdateAfterBind && f12.descriptorBindingPartiallyBound && f12.runtimeDescriptorArray;
     V.sampled_nonuniform = f12.shaderSampledImageArrayNonUniformIndexing;
     V.placed = placed && fmp.memoryMapPlaced; V.placed_range = placed && fmp.memoryMapRangePlaced; V.unmap_reserve = placed && fmp.memoryUnmapReserve;
-    float prio = 1.f;
-    VkDeviceQueueCreateInfo qci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = V.qf, .queueCount = 1, .pQueuePriorities = &prio};
+    int use_pq = qcount >= 2 && VKA_ENV("DM_VK_PRESENT_QUEUE", 1);
+    float prio[2] = {1.f, 1.f};
+    VkDeviceQueueCreateInfo qci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = V.qf, .queueCount = use_pq ? 2u : 1u, .pQueuePriorities = prio};
     VkDeviceCreateInfo dci = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &f2, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qci, .enabledExtensionCount = ndext, .ppEnabledExtensionNames = dext};
     void vka_kgsl_before(int has_ext), vka_kgsl_after(int has_hint); vka_kgsl_before(x_ph);   // the kernel contexts the device's queue gets (the KGSL floor below)
     const VkAllocationCallbacks *vka_hostmem_device_callbacks(int driver_id);   // vka_hostmem.c: the arena on Qualcomm's driver (DM_VK_HOSTMEM_ARENA)
@@ -318,6 +335,8 @@ static int init_once(void) {
         VLOG("exported guest memory alias: %s (%s; DM_VK_FD_ALIAS=0: off)", V.fd_alias ? "on" : "unavailable", why);
     }
     vk.vkGetDeviceQueue(V.dev, V.qf, 0, &V.q);
+    if (use_pq) vk.vkGetDeviceQueue(V.dev, V.qf, 1, &V.pq); else V.pq = V.q;
+    VLOG("present queue: %s (queueCount=%u, DM_VK_PRESENT_QUEUE, swapchain_maintenance1=%d)", V.pq != V.q ? "dedicated queue 1" : "shared queue 0", qcount, V.swap_maint1);
     if (x_ph && fph.queuePerfHint) V.perf_hint = (void *)vk.vkGetDeviceProcAddr(V.dev, "vkQueueSetPerfHintQCOM");
     VLOG("GPU clock floor (VK_QCOM_queue_perf_hint): %s", V.perf_hint ? "available (DM_VK_GPU_FLOOR)" : x_ph ? "extension without the feature" : "not on this device");
     vka_kgsl_after(V.perf_hint != NULL);
@@ -634,8 +653,8 @@ uint64_t vka_done_at(uint64_t fence) {
     return v == fence && atomic_load(&g_done_at_v[k]) == fence ? t : 0;
 }
 
-uint64_t vka_fence_last(void) { pthread_mutex_lock(&g_fmu); uint64_t f = g_fence; pthread_mutex_unlock(&g_fmu); return f; }
-uint64_t vka_fence_next(void) { pthread_mutex_lock(&g_fmu); uint64_t f = ++g_fence; pthread_mutex_unlock(&g_fmu); return f; }
+uint64_t vka_fence_last(void) { return __atomic_load_n(&g_fence, __ATOMIC_ACQUIRE); }
+uint64_t vka_fence_next(void) { pthread_mutex_lock(&g_fmu); uint64_t f = g_fence + 1; __atomic_store_n(&g_fence, f, __ATOMIC_RELEASE); pthread_mutex_unlock(&g_fmu); return f; }
 void vka_fence_post(uint64_t fence, void *ops, int n, void (*run)(void *, int)) {
     pthread_mutex_lock(&g_fmu);
     while (g_post[fence % POST_RING].fence && g_post[fence % POST_RING].fence != fence) pthread_cond_wait(&g_fcv, &g_fmu);   // that slot's earlier fence has not completed yet
@@ -1045,6 +1064,8 @@ static void sblk_trim(uint64_t done, uint64_t udone) {
         } else { if (id) idle += b->size; pp = &b->next; }
     }
 }
+static _Atomic uint64_t g_up_bytes_total;
+uint64_t vka_up_bytes_total(void) { return atomic_load_explicit(&g_up_bytes_total, memory_order_relaxed); }
 int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) {
     if (!align) align = 16;
     int c = vka_scr_up ? 1 : 0;
@@ -1063,6 +1084,7 @@ int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) {
     }
     b->used = o + n; *out = (vka_span){b->buf, b->ptr + o, o};
     if (c) g_ubytes += n;
+    atomic_fetch_add_explicit(&g_up_bytes_total, (uint64_t)n, memory_order_relaxed);
     pthread_mutex_unlock(&g_smu);
     return 1;
 }
@@ -1478,12 +1500,81 @@ void vka_floor_done(int counted) {     // the completion thread, that submission
     atomic_fetch_sub(&g_tail_n, 1);
     if (floor_mode() == 2) floor_set_(floor_top(), 1, 0);
 }
+static _Atomic int g_burst_on;
+static uint64_t g_burst_until_f, g_burst_log_f;
+static int g_burst_logs;
+int vka_burst_active(void) { return atomic_load_explicit(&g_burst_on, memory_order_relaxed); }
+static int burst_enabled(void) {
+    return (V.perf_hint || g_kg_n) && VKA_ENV("DM_VK_BURST_GOV", 1) > 0 && VKA_ENV("DM_VK_GPU_FLOOR", -1) != 0 && floor_mode() == 0;
+}
+void vka_burst_observe(uint64_t frame, uint32_t frame_draws, uint32_t frame_disp, uint64_t frame_up_bytes, double frame_rec_ms) {
+    double mtl_gpu_ms(uint64_t f);
+    int vka_perf_thermal_status(void);
+    if (!burst_enabled() || floor_top() >= 100) {
+        if (atomic_exchange_explicit(&g_burst_on, 0, memory_order_relaxed)) {
+            floor_set_(floor_top(), 0, 0);
+            if (VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0) > 0) VLOG("burst governor: disabled at frame %llu", (unsigned long long)frame);
+        }
+        return;
+    }
+    int d_thr = VKA_ENV("DM_VK_BURST_DRAWS", 6000);
+    int hold = VKA_ENV("DM_VK_BURST_HOLD", 20);
+    if (d_thr < 100) d_thr = 100;
+    if (hold < 1) hold = 20;
+    double gpu_ms = -1.0, gpu_prev = -1.0;
+    for (uint64_t k = 1; k <= 6 && k < frame; k++) {
+        double gm = mtl_gpu_ms(frame - k);
+        if (gm >= 0.0) {
+            if (gpu_ms < 0.0) gpu_ms = gm;
+            else { gpu_prev = gm; break; }
+        }
+    }
+    int th = vka_perf_thermal_status();
+    uint32_t eff_draws = th >= 3 ? (uint32_t)d_thr + 1500u : (uint32_t)d_thr;
+    int eff_hold = th >= 3 ? (hold > 12 ? hold / 2 : 8) : hold;
+    const char *why = NULL;
+    if (frame_draws >= eff_draws) why = "draws";
+    else if (th < 3 && frame_disp >= 180) why = "disp";
+    else if (th < 3 && frame_draws >= 2000 && frame_up_bytes >= (12ull << 20)) why = "upload";
+    else if (th < 3 && frame_draws >= 3000 && gpu_ms >= 16.5 && gpu_prev >= 16.5) why = "gpu";
+    if (why) {
+        g_burst_until_f = frame + (uint64_t)eff_hold;
+        int was = atomic_exchange_explicit(&g_burst_on, 1, memory_order_relaxed);
+        floor_set_(100, 0, 0);
+        if (!was && (g_burst_logs < 24 || frame >= g_burst_log_f + 300 || VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0) > 0)) {
+            g_burst_logs++;
+            g_burst_log_f = frame;
+            VLOG("burst governor: ENGAGED at frame %llu (%s: draws=%u disp=%u up=%.1fMB rec=%.1fms gpu=%.1fms; hold=%d th=%d)",
+                 (unsigned long long)frame, why, frame_draws, frame_disp, frame_up_bytes / (1024.0 * 1024.0), frame_rec_ms, gpu_ms, eff_hold, th);
+        }
+    } else if (atomic_load_explicit(&g_burst_on, memory_order_relaxed) && frame > g_burst_until_f) {
+        int tgt = floor_top();
+        atomic_store_explicit(&g_burst_on, 0, memory_order_relaxed);
+        floor_set_(tgt, 0, 0);
+        if (g_burst_logs < 24 || frame >= g_burst_log_f + 300 || VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0) > 0) {
+            g_burst_logs++;
+            g_burst_log_f = frame;
+            VLOG("burst governor: RELEASED at frame %llu (back to %d %%)", (unsigned long long)frame, tgt);
+        }
+    }
+}
 void vka_gpu_floor(void) {
     int mode = floor_mode(); if (mode < 0 || mode == 2) return;
     int s = floor_top();
     uint64_t vka_frame(void);
     uint64_t f = vka_frame();
     if (mode == 1) s = floor_auto(s, f);
+    else if (burst_enabled() && atomic_load_explicit(&g_burst_on, memory_order_relaxed)) {
+        if (f <= g_burst_until_f) { if (s < 100) s = 100; }
+        else {
+            atomic_store_explicit(&g_burst_on, 0, memory_order_relaxed);
+            if (g_burst_logs < 24 || f >= g_burst_log_f + 300 || VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0) > 0) {
+                g_burst_logs++;
+                g_burst_log_f = f;
+                VLOG("burst governor: RELEASED at frame %llu (back to %d %%)", (unsigned long long)f, s);
+            }
+        }
+    }
     static uint64_t sent_f;   // the KGSL rule again every 30 frames (it is lost when the GMU registers the context again)
     int again = !V.perf_hint && (f >= sent_f + 30 || f < sent_f);
     if (again) sent_f = f;
