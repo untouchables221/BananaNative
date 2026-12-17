@@ -353,6 +353,28 @@ static int park_add(vka_img *im) {
     g_park[g_npark].im = im; g_park[g_npark].frame = vka_frame(); g_npark++; g_park_n++; return 1;
 }
 static int park_del(vka_img *im) { for (int i = 0; i < g_npark; i++) if (g_park[i].im == im) { g_park[i] = g_park[--g_npark]; return 1; } return 0; }
+// Only active during the prepare thread's limit/age scan. A detached image has no map
+// entry or live-list membership. Keep its views and allocation until the batch is written.
+static _Thread_local vka_img **g_prune_hold;
+static int pool_clear_null(void) {
+    return V.driver_id == VK_DRIVER_ID_MESA_TURNIP && V.null_desc &&
+           VKA_ENV("DM_VK_POOL_CLEAR_NULL", 1) != 0;
+}
+static int prune_ordered(void) {
+    return pool_clear_null() && VKA_ENV("DM_VK_PRUNE_ORDERED", 1) != 0;
+}
+static void prune_after_writes_locked(vka_img *head, uint64_t recording) {
+    if (!head) return;
+    uint64_t reserved = vka_fence_last();
+
+    while (head) {
+        vka_img *im = head;
+        head = im->prune_next;
+        im->prune_next = NULL;
+        im->last_fence = vktl_after_write(im->last_fence, recording, reserved);
+        vka_after(im->last_fence, img_destroy, im);
+    }
+}
 static void unref_locked(vka_img *im) {
     atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
     if (--im->refs) return;
@@ -368,6 +390,11 @@ static void unref_locked(vka_img *im) {
     for (int i = 0; i < g_nbig; i++) if (g_big[i] == im) { g_big[i] = g_big[--g_nbig]; break; }
     g_img_bytes -= im->bytes;
     if (im->soft) { g_soft_n--; g_soft_bytes -= im->soft_saved; }
+    if (g_prune_hold) {
+        im->prune_next = *g_prune_hold;
+        *g_prune_hold = im;
+        return;
+    }
     uint64_t f = im->last_fence ? im->last_fence : (vka_fence_last() + 1);
     vka_after(f, img_destroy, im);
 }
@@ -2260,7 +2287,8 @@ static void prune_check_ref(vka_img *im, prune_ids *ref) {   // the IDs redirty_
         if (e && e->im == im) prune_ids_add(ref, id);
     }
 }
-static void vka_tex_prune_locked(void) {
+static void vka_tex_prune_locked(int prepare, int ordered) {
+    if (!vktl_prune_here(ordered, prepare)) return;
     uint64_t cur_frame = vka_frame();
     if (!cur_frame) return;
     park_expire(cur_frame);
@@ -2504,7 +2532,7 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
         uint64_t t_new = 0;
         if (!im) {
             t_new = now_ns();
-            vka_tex_prune_locked();
+            vka_tex_prune_locked(0, prune_ordered());
             mode = first_mode(t, &f, cpuw_take(t->serial, 0));
             soft = !base && soft_want(t, &f, mode);
             g_zwant = mode == ST_ZERO && !(t->d.flags & NVN_TEXTURE_FLAGS_IMAGE);   // (size: vkz_candidate)
@@ -3729,16 +3757,20 @@ static void write_tex(int id, VkCommandBuffer cb, uint64_t fence, VkWriteDescrip
 // between queue 1's render parts and queue 6's compute parts up to six times, each handed to the queue as soon as it is recorded (the GPU idles, so it runs each part
 // while the next one, of the other queue, is recorded and rewrites the slots the running one reads). Now a slot holds one view: the texture's own (its registration's
 // type, format and range: what write_tex writes at a submission's start), written only when it changes (a first image, an image made again); a binding's own view goes
-// only into that draw's descriptors. g_sv: the view each slot was last written with and its image's serial (under g_tmu; a view handle may be reused once its image is
-// gone, a serial never is). DM_VK_POOL_SLOT_BIND=1 (live) writes the binding's view as before
+// only into that draw's descriptors. g_sv: the view each slot was last written with and its image's serial (under g_tmu; a recreated backing can reuse both the view handle and
+// the guest serial). DM_VK_POOL_SLOT_BIND=1 (live) writes the binding's view as before
 static vkps g_sv[3];   // bindings 0 (sampled) and 2 (images) (vka_poolslot.h)
 static uint64_t g_slot_bindw;   // slots written with a binding's own view (DM_VK_POOL_SLOT_BIND=1)
 void vka_tex_slot_counts(uint64_t *writes, uint64_t *changes) { pthread_mutex_lock(&g_tmu); *writes = g_sv[0].writes + g_sv[2].writes; *changes = g_sv[0].changes + g_sv[2].changes; pthread_mutex_unlock(&g_tmu); }
 // Slot id of binding b will hold v: 1 = write it (another view than it holds, or not known yet), 0 = it holds v already. why: 1 a binding, 2 a submission's start
 static int slot_put_locked(int b, int id, VkImageView v, uint64_t serial, int why) {
-    if (b < 0 || b > 2 || id <= 0 || !v) return v != VK_NULL_HANDLE;
+    if (b < 0 || b > 2 || id <= 0) return v != VK_NULL_HANDLE;
     const void *old = NULL;
-    if (!vkps_put(&g_sv[b], (uint32_t)id, (const void *)v, serial, &old)) return 0;
+    if (!v) {
+        // write_tex marked the sampled slot empty. A skipped update would leave its previous view
+        // visible after destruction. Some drivers cannot handle null descriptor updates (set_no_nulls).
+        if (b != 0 || why != 2 || !pool_clear_null() || !vkps_clear(&g_sv[b], (uint32_t)id, &old)) return 0;
+    } else if (!vkps_put(&g_sv[b], (uint32_t)id, (const void *)v, serial, &old)) return 0;
     if (old) vka_qtrace(QT_SLOT, (uint64_t)why, 0, (uint64_t)(uintptr_t)old, (uint32_t)b, (uint32_t)id, 0, 0, (const volatile void *)v);
     return 1;
 }
@@ -4147,7 +4179,11 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {
     nvn_pool_use(1);   // the re-uploads below read guest storage: no pool is finalized (and unmapped) under them. Taken before g_tmu, as write_tex does
     pthread_mutex_lock(&g_tmu);
     pfb_consume_locked();   // the texture IDs read through the pool in submissions done: their images stamped used, null slots written again with their images ("Texture pool reads")
-    vka_tex_prune_locked();   // (the limit measured again every 60 frames; nothing to do under it)
+    vka_img *retired = NULL;
+    int ordered = g_set && prune_ordered();
+    if (ordered) g_prune_hold = &retired;
+    vka_tex_prune_locked(1, ordered);
+    g_prune_hold = NULL;
     if (g_nbc_sync) {
         // each queued image is copied once and leaves the queue; its next GPU write queues it again (vka_img_written_at), so an unchanged pool is not copied every frame
         int any_bc = 0;
@@ -4385,7 +4421,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {
         int id = g_tdirty[k]; g_tdflag[id] = 0;
         if (id >= (int)(treg_lookup(id)->img ? g_nimg_slots : g_ntex_slots)) { VRED_ONCE("texture ID %d beyond the table", id); continue; }
         uint64_t ser = 0; write_tex(id, cb, fence, &w[nw], &ii[nw], &ser);
-        if (w[nw].pImageInfo->imageView && slot_put_locked((int)w[nw].dstBinding, id, w[nw].pImageInfo->imageView, ser, 2)) nw++;   // (a slot that holds that view already: not written again)
+        if (slot_put_locked((int)w[nw].dstBinding, id, w[nw].pImageInfo->imageView, ser, 2)) nw++;   // (a slot that holds that view already: not written again)
         if (nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
     }
     g_ntd = 0;
@@ -4399,6 +4435,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {
     }
     g_nsd = 0;
     if (nw) vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL);
+    prune_after_writes_locked(retired, fence);
     pthread_mutex_unlock(&g_tmu);
 }
 

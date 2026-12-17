@@ -305,6 +305,13 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Found on:** reported by MacNativeGames (`f864eb0`): a mod's 1×1 texture in Tears of the Kingdom declaring 9 levels. No game here is known to reach it; the sample counts (an M4 Pro has 1, 2 and 4, and a multisample texture of one sample aborts) were checked on that Mac while porting the fix.
 - **Check:** `t_view_levels` makes each case with Metal's validation layer on: a 1×1 texture of 9 levels, a 3D texture whose depth holds the levels, an array of no layers, a 1D array of 4,096 layers, an 8-sample and a 1-sample multisample texture, and a copy at a missing level.
 
+### Evicted images still referenced by texture pool slots (Turnip)
+
+- **Symptom:** UCHE translation read faults and a GPU hang after an area change under image cache pressure.
+- **Cause:** an empty dirty sampled slot could retain its previous descriptor. Pruning on a cache miss could also free an image before the next descriptor rewrite, even when its recorded last use had completed.
+- **Fix:** on Turnip with null descriptors, clear previously populated sampled slots that lose their backing (`DM_VK_POOL_CLEAR_NULL`). Prune during submission preparation, rewrite the pool, then retire the images after outstanding fences including the recording and reservations through that rewrite (`DM_VK_PRUNE_ORDERED`). Both default on there. Ordered pruning requires clearing.
+- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md) on Linux, Adreno 740.
+
 ### Textures read only through the pool were never made (Android)
 
 - **Symptom:** surfaces lit by baked lightmaps render black or near black, and the light the game gathers from them (environment captures, ambient probes) fades to zero a few frames after each capture; no red line. Ocarina of Time's Link's house: black walls on both drivers, lit on the Mac and in releases before 0.2.2.

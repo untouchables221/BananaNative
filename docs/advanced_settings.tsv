@@ -810,6 +810,7 @@ DM_VK_PLACE_JOIN_MB	developer	Diagnostics			text			both
 DM_VK_PLACE_LAZY	developer	Graphics			text			both							
 DM_VK_PLACE_PART_MB	developer	Diagnostics			text			both							
 DM_VK_PLACE_SHADER_POOLS	developer	Memory			text			both							
+DM_VK_POOL_CLEAR_NULL	developer	Memory			text			both							
 DM_VK_POOL_EAGER	developer	Graphics			text			both							
 DM_VK_POOL_FB	developer	Memory			text			both							
 DM_VK_POOL_FB_EARLY	developer	Diagnostics			text			both							
@@ -843,6 +844,7 @@ DM_VK_PROF	developer	Diagnostics			text			both
 DM_VK_PRUNE_BATCH	developer	Graphics			text			both							
 DM_VK_PRUNE_BATCH_CHECK	developer	Graphics			text			both							
 DM_VK_PRUNE_MS	developer	Graphics			text			both							
+DM_VK_PRUNE_ORDERED	developer	Memory			text			both							
 DM_VK_PSO_ASYNC	advanced	Performance	Background pipelines		toggle			game		Game settings > Background pipelines					
 DM_VK_PSO_DROP	developer	Diagnostics			text			both							
 DM_VK_PSO_FAIR_MS	developer	Performance			text			both							

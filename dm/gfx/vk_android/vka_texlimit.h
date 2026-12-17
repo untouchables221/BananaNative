@@ -12,6 +12,14 @@
 #include <string.h>
 
 #define VKTL_MIB (1ull << 20)
+// A miss can occur after the pool set has been bound. Ordered pruning runs only at prepare.
+static inline int vktl_prune_here(int ordered, int prepare) { return prepare || !ordered; }
+static inline uint64_t vktl_after_write(uint64_t last, uint64_t recording, uint64_t reserved) {
+    if (!last) last = reserved + 1;   // same fallback as unref_locked
+    if (last < reserved) last = reserved;
+    return last < recording ? recording : last;
+}
+
 enum { VKTL_KEEP_FRAMES = 2,      // an image used in the current or the previous frame stays
        VKTL_WS_FRAMES = 8,        // an image used in this frame or the VKTL_WS_FRAMES before it is the scene's working set: the pressure policy never takes it back
        VKTL_GPU_FRAMES = 120 };   // an image whose content is only the GPU's (rendered, not uploaded): kept whatever its age, unless the system is stalling hard on memory; then it goes after this many unused frames and after every image that can be uploaded again

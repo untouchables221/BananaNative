@@ -122,6 +122,13 @@ static int run_budget(int old, int fresh, uint64_t each, uint64_t limit, int fra
 }
 
 int main(void) {
+    CHECK(vktl_prune_here(0, 0), "legacy miss can prune");
+    CHECK(!vktl_prune_here(1, 0), "no ordered prune on a miss, including one inside write_tex");
+    CHECK(vktl_prune_here(1, 1) && vktl_prune_here(0, 1), "prepare still prunes");
+    CHECK(vktl_after_write(3980, 3993, 3992) == 3993, "cover the rewrite recording after a gap");
+    CHECK(vktl_after_write(3980, 3993, 3996) == 3996, "cover all reservations through descriptor update");
+    CHECK(vktl_after_write(4000, 3993, 3996) == 4000, "retain longer lifetime");
+    CHECK(vktl_after_write(0, 3993, 3996) == 3997, "missing last use retains next-fence fallback");
     vktl_cfg fix = vktl_cfg_default();                    // DM_VK_IMG_RESERVE_MB=0, DM_VK_IMG_PSI=1: the shipped policy
     vktl_cfg off = vktl_cfg_default(); off.psi = 0;       // DM_VK_IMG_PSI=0: the build before this rule, as v0.3.24 had it
 
