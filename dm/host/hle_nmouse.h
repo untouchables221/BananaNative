@@ -16,9 +16,17 @@
 //     is dropped; the left button goes down where the second touch went down and is held until it lifts, the pointer following the finger); when it is itself a quick tap the
 //     two are a double click (two clicks, both at the first tap, so the game's double-click radius sees one spot);
 //   · a touch down far from the tap, within the window, sends the tap's click at once, then points as any touch;
-//   · a quick tap with two fingers (a second finger down while the first is, the first one still) is one right click where the first finger was; two fingers on the screen
-//     drop a tap's deferred click.
-// Only the first finger of a touch drives the pointer; the others are left out until every finger has lifted.
+//   · a quick tap with two fingers (a second finger down while the first is, the first one still) is one right click where the first finger was; with three or more
+//     fingers it is one middle click there (the game's Tactical View, binding "Middle Click"); two fingers on the screen drop a tap's deferred click;
+//   · three or more fingers down, the first one still, past NM_TAP2_NS from its touch down (no wheel step sent): the middle button goes down at the pointer and is held until
+//     the first finger lifts; the pointer stays where it is while it is held, the other fingers may move;
+//   · the scroll wheel (state +0x20, the vertical wheel: the game's wheel event takes its y from it, main+0x9e7dfc; Zoom In / Zoom Out in the game's bindings), with exactly two
+//     fingers down, no drag held and no second touch undecided: "Two finger scroll" (the default) starts once the first finger leaves the slop, "Pinch in/out" once the
+//     distance between the two fingers has changed by more than the slop; from then on the pointer stays where it is until every finger has lifted, and each NM_WHEEL_PX
+//     slops of the fingers' mean vertical movement (up = wheel up) or of the distance's change (apart = wheel up) is one wheel step; "Inverted" turns the direction round.
+//     A touch that sent a wheel step clicks no right or middle button. The game takes a wheel value only when it is 16 or more in one read and does not add reads together
+//     (main+0x9e7d80): the steps go out one a read, each as NM_WHEEL_STEP in that read's state (a read with no step waiting has 0).
+// Only the first finger of a touch drives the pointer, and with the wheel the second; the others are left out until every finger has lifted.
 //
 // The launcher's Mouse settings (nm_cfg; the defaults are snap, double tap, 150 ms):
 //   · Mouse position "Keep last position" (keep): a touch down leaves the pointer where it is; once the finger has left the slop the pointer moves by the finger's further
@@ -28,6 +36,7 @@
 //     it until the lift (the pointer following); lifted earlier with no move = one left click at the lift, sent at once (no deferral, so a double tap is two clicks); moved
 //     past the slop before the window = hover for the rest of that touch; a second finger before the window = no press (a quick two-finger tap stays a right click).
 //   · Drag and drop window (win, 100..500 ms by 50): the double-tap window and the click deferral above, or the hold time and the tap limit in hold.
+//   · Scroll wheel action "Pinch in/out" (pinch; else Two finger scroll) and "Inverted" (inv), nm_wheel_cfg: the wheel above.
 #pragma once
 #include <stdint.h>
 #include <string.h>
@@ -36,7 +45,10 @@
 #define NM_DTAP_NS 150000000ull     // the double-tap window by default (the launcher's Drag and drop window, 150 ms): a tap's click waits this long for a second touch near it; a single click's added latency
 #define NM_TAP2_NS 300000000ull     // a two-finger tap: the first finger down to its lift within this
 enum { NM_WAIT_READS = 4, NM_Q = 32, NM_STATES = 16, NM_STATE_SIZE = 0x30 };
-enum { NM_LEFT = 1u, NM_RIGHT = 2u };
+enum { NM_LEFT = 1u, NM_RIGHT = 2u, NM_MIDDLE = 4u };
+// One wheel step as the game gets it: the smallest value it takes (main+0x9e7d90). Whether its zoom grows with a larger value was not traced: one step per read is sent.
+// Device check owed (the value a real Switch 2 mouse gives per notch is not known here)
+enum { NM_WHEEL_STEP = 16, NM_WHEEL_PX = 2, NM_WHEEL_MAX = 8 };   // NM_WHEEL_PX: slops of finger travel per step (54 px at 1080); NM_WHEEL_MAX: steps kept waiting
 
 typedef struct { uint32_t id; float x, y; } nm_finger;   // the same layout as front.h's dm_touch: x / y normalized to the picture, [0,1)
 typedef struct {
@@ -60,6 +72,13 @@ typedef struct {
     int wait, stuck;
     uint8_t ring[NM_STATES][NM_STATE_SIZE];   // the states reported, newest first
     int edges;                         // button changes reported (diagnostics)
+    // the scroll wheel (fingers' thread; wq also the reads')
+    int pinch, inv;                    // the settings (nm_wheel_cfg): Pinch in/out (else Two finger scroll), Inverted
+    int s2; uint32_t sid;              // the second finger is followed, and its id
+    int wmode; int32_t wa, wref;       // wmode: the wheel has started in this touch (the pointer stays); wa: the measure when the second finger came; wref: where the next step is counted from
+    int wsent;                         // this touch sent a wheel step: no right or middle click at its lift
+    int wq; int32_t wout;              // steps waiting (signed, up > 0); the wheel value of the last read
+    int nnow, mhold;                   // the fingers down now; the middle button is held (three fingers held still)
 } nm_mouse;
 
 static inline int32_t nm_px(float v, int n) { int32_t r = (int32_t)(v * (float)n); return r < 0 ? 0 : r >= n ? n - 1 : r; }
@@ -69,6 +88,7 @@ static void nm_push(nm_mouse *m, uint32_t b, int32_t x, int32_t y) {
     if (m->qn == NM_Q) return;   // a burst far beyond what a person taps: the rest is dropped
     int k = (m->qh + m->qn++) % NM_Q; m->q[k].b = b; m->q[k].x = x; m->q[k].y = y;
 }
+static inline int32_t nm_isqrt(int64_t v) { int64_t r = 0, b = 1ll << 40; while (b > v) b >>= 2; while (b) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; } return (int32_t)r; }
 static void nm_init(nm_mouse *m, int w, int h) { memset(m, 0, sizeof *m); m->w = w; m->h = h; m->win = NM_DTAP_NS; }
 static void nm_click(nm_mouse *m, int32_t x, int32_t y) { nm_push(m, NM_LEFT, x, y); nm_push(m, 0, x, y); }
 static void nm_drag(nm_mouse *m) { m->drag = 1; m->second = 0; m->pend = 0; nm_push(m, NM_LEFT, m->ox, m->oy); }   // a drag starts: no click, left held from the touch down's pointer
@@ -89,15 +109,48 @@ static int nm_cfg(nm_mouse *m, int keep, int hold, uint64_t win) {
     if (m->keep == keep && m->hold == hold && m->win == win) return 0;
     m->keep = keep; m->hold = hold; m->win = win;
     int r = 0;
-    m->pend = m->second = 0;
+    m->pend = m->second = 0; m->wq = 0;
     if (m->drag) { nm_push(m, 0, m->fx, m->fy); m->drag = 0; r = 1; }
+    if (m->mhold) { nm_push(m, 0, m->fx, m->fy); m->mhold = 0; r = 1; }
     if (m->down) { m->down = 0; m->rest = 1; m->aim = 1; m->ax = m->fx; m->ay = m->fy; }
     return r;
+}
+// The Scroll wheel action (pinch: Pinch in/out, else Two finger scroll) and Inverted. A change drops the steps still waiting and starts the wheel of the touch in progress
+// again (its pointer stays where it is). Unlike nm_cfg it does not end the touch
+static void nm_wheel_cfg(nm_mouse *m, int pinch, int inv) {
+    pinch = !!pinch; inv = !!inv;
+    if (m->pinch == pinch && m->inv == inv) return;
+    m->pinch = pinch; m->inv = inv; m->wq = 0; m->s2 = 0;
+}
+// Steps of the wheel (k > 0: up) to send, one a read, at most NM_WHEEL_MAX waiting each way
+static void nm_wheel(nm_mouse *m, int32_t k) {
+    m->wsent = 1; m->wq += m->inv ? -k : k;
+    if (m->wq > NM_WHEEL_MAX) m->wq = NM_WHEEL_MAX; else if (m->wq < -NM_WHEEL_MAX) m->wq = -NM_WHEEL_MAX;
+}
+// The two fingers of the wheel, at each change while the first finger is down (nx, ny: the first finger now, in pointer pixels)
+static void nm_wheel_feed(nm_mouse *m, const nm_finger *f, int n, int32_t nx, int32_t ny) {
+    int j = -1;
+    for (int i = 0; i < n; i++) if (f[i].id != m->pid && (j < 0 || (m->s2 && f[i].id == m->sid))) j = i;
+    if (n != 2 || m->fingers != 2 || j < 0 || m->drag || m->second || m->mhold) { m->s2 = 0; return; }   // exactly two fingers, no drag held, no touch after a tap undecided
+    int32_t x2 = nm_px(f[j].x, m->w), y2 = nm_px(f[j].y, m->h);
+    int fresh = !m->s2 || f[j].id != m->sid; m->s2 = 1; m->sid = f[j].id;
+    int32_t v = m->pinch ? nm_isqrt((int64_t)(x2 - nx) * (x2 - nx) + (int64_t)(y2 - ny) * (y2 - ny)) : (ny + y2) / 2;   // the fingers' distance, or their mean height
+    if (!m->wmode) {
+        if (fresh) m->wa = v;
+        if (m->pinch ? nm_abs(v - m->wa) > nm_slop(m) : m->moved) { m->wmode = 1; m->wref = v; }   // the wheel starts: from here on the pointer stays
+        return;
+    }
+    if (fresh) { m->wref = v; return; }   // another second finger: counted from here, no jump
+    int32_t st = nm_slop(m) * NM_WHEEL_PX, d = m->pinch ? v - m->wref : m->wref - v, k = d / st;   // apart, or up: wheel up
+    if (k) { m->wref += m->pinch ? k * st : -k * st; nm_wheel(m, k); }
 }
 // What time alone decides (now in ns; the front end's events and the game's reads both call it): the deferred click once the window has passed with no second touch, a
 // second touch held past a tap's time (a drag), and in hold a still finger held for the window (a drag). Returns 1 when it queued button changes
 static int nm_tick(nm_mouse *m, uint64_t now) {
     if (m->hold && m->down && !m->drag && !m->moved && m->fingers == 1 && now - m->t_down >= m->win) { nm_drag(m); return 1; }
+    if (m->down && !m->mhold && !m->drag && !m->moved && !m->wsent && m->nnow >= 3 && now - m->t_down > NM_TAP2_NS) {   // three fingers held still: the middle button down
+        m->mhold = 1; nm_push(m, NM_MIDDLE, m->fx, m->fy); return 1;
+    }
     if (m->second && m->down && now - m->t_down > NM_TAP_NS) { nm_drag(m); return 1; }
     if (m->pend && !m->second && now - m->t_tap > m->win) { m->pend = 0; nm_click(m, m->tx, m->ty); return 1; }
     return 0;
@@ -105,7 +158,7 @@ static int nm_tick(nm_mouse *m, uint64_t now) {
 // The mouse is going away (the launcher's Touch input left Mouse): a deferred click and an undecided touch are dropped, a held button is let go at once (not queued behind
 // a position the game may never reach). Returns 1 when a button was down
 static int nm_leave(nm_mouse *m) {
-    m->pend = m->second = m->drag = 0; m->qn = 0; m->wait = 0; m->down = 0; m->rest = 0;
+    m->pend = m->second = m->drag = 0; m->qn = 0; m->wait = 0; m->down = 0; m->rest = 0; m->wq = 0; m->mhold = 0;
     int b = m->b != 0; m->b = 0; return b;
 }
 // The touch was cancelled (the system took the gesture, Android's ACTION_CANCEL: for example the display changed under the finger). It is not a lift: no click comes from it.
@@ -135,7 +188,8 @@ static int nm_feed(nm_mouse *m, const nm_finger *f, int n, uint64_t now) {
         m->down = 1; m->pid = f[0].id; m->rx = m->x0 = nm_px(f[0].x, m->w); m->ry = m->y0 = nm_px(f[0].y, m->h);
         if (m->keep) nm_cur(m, &m->fx, &m->fy); else { m->fx = m->rx; m->fy = m->ry; }   // keep: the pointer stays; snap: it goes to the finger
         m->ox = m->fx; m->oy = m->fy;
-        m->t_down = now; m->moved = 0; m->fingers = n; m->aim = 0; m->second = 0;
+        m->t_down = now; m->moved = 0; m->fingers = n; m->aim = 0; m->second = 0; m->s2 = m->wmode = m->wsent = 0; m->nnow = n;
+        if (n >= 2) nm_wheel_feed(m, f, n, m->rx, m->ry);   // two fingers down together: the wheel counts from here
         if (m->pend) {
             int32_t near = nm_slop(m) * 3;
             if (n >= 2) m->pend = 0;                                                                     // two fingers: no click from the tap
@@ -145,12 +199,15 @@ static int nm_feed(nm_mouse *m, const nm_finger *f, int n, uint64_t now) {
         return r;
     }
     int k = -1; for (int i = 0; i < n; i++) if (f[i].id == m->pid) k = i;
+    m->nnow = n;
     if (n > m->fingers) m->fingers = n;
     if (m->fingers >= 2 && (m->pend || m->second)) m->pend = m->second = 0;   // a second finger: the tap's click is dropped (a two-finger tap is a right click)
     if (k >= 0) {
         int32_t nx = nm_px(f[k].x, m->w), ny = nm_px(f[k].y, m->h), was = m->moved;
         if (nm_abs(nx - m->x0) > nm_slop(m) || nm_abs(ny - m->y0) > nm_slop(m)) m->moved = 1;
-        if (!m->keep) { m->fx = nx; m->fy = ny; }
+        nm_wheel_feed(m, f, n, nx, ny);
+        if (m->wmode || m->mhold) {}                         // the wheel has started, or the middle button is held: the pointer stays where it is
+        else if (!m->keep) { m->fx = nx; m->fy = ny; }
         else if (was) { m->fx = nm_clamp(m->fx + nx - m->rx, m->w); m->fy = nm_clamp(m->fy + ny - m->ry, m->h); }   // keep: the moves after the slop, from where it was left
         m->rx = nx; m->ry = ny;
         if (m->second && m->moved) { nm_drag(m); r = 1; }
@@ -163,10 +220,13 @@ static int nm_feed(nm_mouse *m, const nm_finger *f, int n, uint64_t now) {
         r = 1;
     }
     else if (m->drag) { nm_push(m, 0, m->fx, m->fy); m->drag = 0; r = 1; }
+    else if (m->mhold) { nm_push(m, 0, m->fx, m->fy); m->mhold = 0; r = 1; }   // three fingers held: the middle button up at the lift
     else if (m->hold && !m->moved && m->fingers == 1 && now - m->t_down < m->win) { nm_click(m, m->fx, m->fy); r = 1; }   // hold: lifted before the window = a click now
     else if (!m->hold && !m->moved && m->fingers == 1 && now - m->t_down <= NM_TAP_NS) { m->pend = 1; m->t_tap = now; m->tx = m->fx; m->ty = m->fy; m->tfx = m->rx; m->tfy = m->ry; }   // a tap: its click waits for the window
-    // A tap with two fingers (the first one still, both on within NM_TAP2_NS) is one right click where the first finger was
-    else if (!m->moved && m->fingers >= 2 && now - m->t_down <= NM_TAP2_NS) { nm_push(m, NM_RIGHT, m->fx, m->fy); nm_push(m, 0, m->fx, m->fy); r = 1; }
+    // A tap with two fingers (the first one still, both on within NM_TAP2_NS, no wheel step) is one right click where the first finger was; with three or more, a middle click
+    else if (!m->moved && !m->wsent && m->fingers >= 2 && now - m->t_down <= NM_TAP2_NS) {
+        uint32_t b = m->fingers >= 3 ? NM_MIDDLE : NM_RIGHT; nm_push(m, b, m->fx, m->fy); nm_push(m, 0, m->fx, m->fy); r = 1;
+    }
     m->down = 0; m->rest = n > 0; m->aim = 1; m->ax = m->fx; m->ay = m->fy;
     return r;
 }
@@ -205,7 +265,8 @@ static int nm_read(nm_mouse *m, void *out, int n, uint64_t now) {
     memmove(m->ring[1], m->ring[0], (NM_STATES - 1) * NM_STATE_SIZE);
     uint8_t *s = m->ring[0]; memset(s, 0, NM_STATE_SIZE);
     int first = !m->seq; int64_t seq = first ? (m->seq = NM_STATES) : ++m->seq; uint32_t attr = 2;   // attribute bit 1: connected (main+0x9e7a50)
-    memcpy(s + 0x00, &seq, 8); memcpy(s + 0x10, &sx, 4); memcpy(s + 0x14, &sy, 4); memcpy(s + 0x28, &m->b, 4); memcpy(s + 0x2c, &attr, 4);
+    int32_t wv = m->wq > 0 ? NM_WHEEL_STEP : m->wq < 0 ? -NM_WHEEL_STEP : 0; m->wq -= m->wq > 0 ? 1 : m->wq < 0 ? -1 : 0; m->wout = wv;   // one wheel step a read
+    memcpy(s + 0x00, &seq, 8); memcpy(s + 0x10, &sx, 4); memcpy(s + 0x14, &sy, 4); memcpy(s + 0x20, &wv, 4); memcpy(s + 0x28, &m->b, 4); memcpy(s + 0x2c, &attr, 4);
     for (int i = 1; first && i < NM_STATES; i++) { int64_t o = seq - i; memcpy(m->ring[i], s, NM_STATE_SIZE); memcpy(m->ring[i], &o, 8); }   // the first read: the same state before it, older samples
     memcpy(out, m->ring, (size_t)n * NM_STATE_SIZE);
     return n;

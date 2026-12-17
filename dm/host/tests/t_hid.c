@@ -857,7 +857,7 @@ static void t_sideways_joy(void) {
 
 // The touch mouse (DM_TOUCH_MOUSE=1, hle_nmouse.h) against a model of Mewgenics' NN_Mouse::Update (main+0x9e74a0): the standard-mouse handle, 16 states, state 0's x/y minus the
 // game's own pointer as the step, a step equal to the last applied one skipped, the pointer written back every frame, buttons taken when 16 states came back
-typedef struct { int32_t px, py, lx, ly; uint32_t lb; int downs, ups, rdowns, rups, n; int32_t ex, ey; int64_t seq; } nm_game;
+typedef struct { int32_t px, py, lx, ly; uint32_t lb; int downs, ups, rdowns, rups, n; int32_t ex, ey; int64_t seq; int mdowns, mups, wup, wdown; } nm_game;
 static void nm_update(nm_game *g) {
     uint64_t h = 0; uint32_t type = 0; int count = -1; uint8_t st[16][0x30] = {0};
     if (!h_hid_NmouseStd(&h)) return;
@@ -874,6 +874,11 @@ static void nm_update(nm_game *g) {
     CHECK(h_hid_NmousePos(h, g->px, g->py), "the touch mouse takes the write-back");
     if ((b ^ g->lb) & 1) { if (b & 1) { g->downs++; g->ex = g->px; g->ey = g->py; } else g->ups++; }
     if ((b ^ g->lb) & 2) { if (b & 2) { g->rdowns++; g->ex = g->px; g->ey = g->py; } else g->rups++; }
+    if ((b ^ g->lb) & 4) { if (b & 4) { g->mdowns++; g->ex = g->px; g->ey = g->py; } else g->mups++; }
+    // The wheel (state 0's +0x20 vertical, +0x24 horizontal): the game sends a wheel event only for a value of 16 or more in one read
+    int32_t wy, wx; memcpy(&wy, st[0] + 0x20, 4); memcpy(&wx, st[0] + 0x24, 4);
+    CHECK(!wx && (!wy || wy == 16 || wy == -16), "the wheel: vertical only, one step of 16 a read");
+    if (wy >= 16) g->wup++; else if (wy <= -16) g->wdown++;
     g->lb = b; g->n++;
 }
 static void nm_frames(nm_game *g, int k) { for (int i = 0; i < k; i++) { nm_update(g); motion_now += 16666667; } }
@@ -1228,6 +1233,146 @@ static void t_nmouse_cfg(void) {
     CHECK(!g_nm.keep && !g_nm.hold && g_nm.win == NM_DTAP_NS && !dm_mouse_active(), "back to the defaults, off");
 }
 
+// The Scroll wheel action (dm_mouse_wheel, hle_nmouse.h nm_wheel_cfg): Two finger scroll / Pinch in/out, Inverted; and the three-finger tap (a middle click)
+static void nm_fingers(int n, const float *xy) { dm_touch t[3]; for (int i = 0; i < n; i++) { t[i].id = (uint32_t)i; t[i].x = xy[2 * i]; t[i].y = xy[2 * i + 1]; } dm_mouse_set(n ? t : NULL, n); }
+static void nm_two(float x1, float y1, float x2, float y2) { float xy[4] = {x1, y1, x2, y2}; nm_fingers(2, xy); }
+static void t_nmouse_wheel(void) {
+    g_nm_mode = 0; dm_mouse_mode(1);
+    uint64_t h = 0; CHECK(dm_mouse_active() && h_hid_NmouseStd(&h) && h == NM_HANDLE, "wheel: the mouse is on");
+    CHECK(!g_nm.pinch && !g_nm.inv, "the defaults: two finger scroll, not inverted");
+    nm_game g = {960, 540}; nm_frames(&g, 2);
+    // Three-finger tap: one middle click where the first finger is (it was a right click before), no left or right click, no wheel
+    motion_now += 1000000000ull;
+    { float xy[6] = {0.3f, 0.3f, 0.4f, 0.3f, 0.5f, 0.3f};
+      nm_fingers(1, xy); nm_frames(&g, 1); nm_fingers(2, xy); nm_frames(&g, 1); nm_fingers(3, xy); nm_frames(&g, 2); nm_fingers(0, xy); nm_frames(&g, 24); }
+    CHECK(g.mdowns == 1 && g.mups == 1 && !g.rdowns && !g.downs && !g.lb, "a three-finger tap is one middle click (no right click)");
+    CHECK(g.ex == nmx(0.3f) && g.ey == nmy(0.3f), "the middle click is at the first finger");
+    CHECK(!g.wup && !g.wdown, "a tap sends no wheel");
+    // Three fingers held still past the tap time: the middle button down at the first finger, held until the lift (the game's Tactical View while held)
+    motion_now += 1000000000ull;
+    { float xy[6] = {0.3f, 0.3f, 0.4f, 0.3f, 0.5f, 0.3f}; nm_fingers(3, xy); nm_frames(&g, 12);
+      CHECK(g.mdowns == 1 && !(g.lb & 4), "three fingers held under the tap time: no middle button yet");
+      nm_frames(&g, 10);
+      CHECK(g.mdowns == 2 && (g.lb & 4) && g.ex == nmx(0.3f) && g.ey == nmy(0.3f), "three fingers held still: the middle button goes down at the first finger");
+      nm_frames(&g, 30);
+      CHECK((g.lb & 4) && g.mups == 1, "the middle button stays down while the fingers are held");
+      // Moved while held: the button stays down and the pointer stays where it is
+      for (int i = 1; i <= 10; i++) { float m3[6] = {0.3f + i * 0.02f, 0.3f, 0.4f + i * 0.02f, 0.3f, 0.5f + i * 0.02f, 0.3f}; nm_fingers(3, m3); nm_frames(&g, 1); CHECK(g.lb & 4, "held three fingers moved: the middle button stays down"); }
+      nm_frames(&g, 3);
+      CHECK(g.px == nmx(0.3f) && g.py == nmy(0.3f), "held three fingers moved: the pointer does not move");
+      nm_fingers(0, xy); nm_frames(&g, 4); }
+    CHECK(g.mdowns == 2 && g.mups == 2 && !g.lb && !g.rdowns && !g.downs && !g.wup && !g.wdown, "the lift lets the middle button go; no other button, no wheel");
+    // Three fingers that move before the tap time: no middle button, no wheel
+    motion_now += 1000000000ull;
+    { float xy[6] = {0.3f, 0.3f, 0.4f, 0.3f, 0.5f, 0.3f}; nm_fingers(3, xy); nm_frames(&g, 2);
+      for (int i = 1; i <= 10; i++) { float m3[6] = {0.3f, 0.3f - i * 0.02f, 0.4f, 0.3f - i * 0.02f, 0.5f, 0.3f - i * 0.02f}; nm_fingers(3, m3); nm_frames(&g, 1); }
+      nm_frames(&g, 30); nm_fingers(0, xy); nm_frames(&g, 10); }
+    CHECK(g.mdowns == 2 && !g.lb && !g.wup && !g.wdown && !g.rdowns, "three fingers moved early: no middle button, no wheel");
+    // Two-finger tap: still one right click, no wheel
+    motion_now += 1000000000ull; nm_two(0.2f, 0.2f, 0.3f, 0.3f); nm_frames(&g, 2); nm_fingers(0, NULL); nm_frames(&g, 24);
+    CHECK(g.rdowns == 1 && g.mdowns == 2 && !g.downs && !g.wup && !g.wdown, "a two-finger tap is still a right click");
+    // Two finger scroll, up: the first finger hovers within the slop; past it the wheel starts and the pointer stays (it followed the first finger before)
+    motion_now += 1000000000ull; nm_two(0.5f, 0.6f, 0.6f, 0.6f); nm_frames(&g, 2);
+    CHECK(g.px == nmx(0.5f) && g.py == nmy(0.6f), "two fingers down: the pointer at the first one");
+    nm_two(0.5f, 0.6f - 0.01f, 0.6f, 0.6f - 0.01f); nm_frames(&g, 1);
+    nm_two(0.5f, 0.6f - 0.02f, 0.6f, 0.6f - 0.02f); nm_frames(&g, 3);
+    CHECK(g.py == nmy(0.6f - 0.02f) && !g.wup, "within the slop: the first finger still moves the pointer, no wheel");
+    int32_t sy = g.py;
+    for (int i = 3; i <= 20; i++) { nm_two(0.5f, 0.6f - i * 0.01f, 0.6f, 0.6f - i * 0.01f); nm_frames(&g, 1); }
+    nm_frames(&g, 6);
+    CHECK(g.wup == 3 && !g.wdown, "two fingers up 216 px: 3 steps up (one each 54 px after the slop)");
+    CHECK(g.px == nmx(0.5f) && g.py == sy, "the wheel started: the pointer stays where it was (no longer follows the first finger)");
+    nm_fingers(0, NULL); nm_frames(&g, 24);
+    CHECK(g.rdowns == 1 && !g.downs && g.mdowns == 2 && g.py == sy, "the lift after scrolling: no click, the pointer stays");
+    // One finger hovers past the slop, then a second finger lands: the wheel starts at once (the first finger has moved), so the pointer stays from there; moving both scrolls
+    motion_now += 1000000000ull; nm_touch(0.2f, 0.5f); nm_frames(&g, 1); nm_touch(0.25f, 0.5f); nm_frames(&g, 3);
+    CHECK(g.px == nmx(0.25f) && g.py == nmy(0.5f), "one finger hovers past the slop");
+    { int wu0 = g.wup; nm_two(0.25f, 0.5f, 0.35f, 0.5f); nm_frames(&g, 2); nm_two(0.27f, 0.5f, 0.37f, 0.5f); nm_frames(&g, 3);
+      CHECK(g.px == nmx(0.25f) && g.wup == wu0, "a second finger lands: the pointer stays (it followed the first finger before), no step yet");
+      for (int i = 1; i <= 6; i++) { nm_two(0.27f, 0.5f - i * 0.02f, 0.37f, 0.5f - i * 0.02f); nm_frames(&g, 1); }
+      nm_frames(&g, 4);
+      CHECK(g.wup == wu0 + 2 && g.px == nmx(0.25f) && g.py == nmy(0.5f), "then moving both up 130 px: 2 steps up, the pointer stays");
+      nm_fingers(0, NULL); nm_frames(&g, 10);
+      CHECK(g.rdowns == 1 && !g.downs, "no click"); }
+    // Down
+    motion_now += 1000000000ull; nm_two(0.5f, 0.3f, 0.6f, 0.3f); nm_frames(&g, 1);
+    for (int i = 1; i <= 20; i++) { nm_two(0.5f, 0.3f + i * 0.01f, 0.6f, 0.3f + i * 0.01f); nm_frames(&g, 1); }
+    nm_frames(&g, 6); nm_fingers(0, NULL); nm_frames(&g, 10);
+    CHECK(g.wup == 5 && g.wdown == 3 && g.rdowns == 1 && !g.downs, "two fingers down: 3 steps down, no click");
+    // Inverted: up is wheel down
+    dm_mouse_wheel(0, 1);
+    CHECK(!g_nm.pinch && g_nm.inv, "inverted taken");
+    motion_now += 1000000000ull; nm_two(0.5f, 0.6f, 0.6f, 0.6f); nm_frames(&g, 1);
+    for (int i = 1; i <= 20; i++) { nm_two(0.5f, 0.6f - i * 0.01f, 0.6f, 0.6f - i * 0.01f); nm_frames(&g, 1); }
+    nm_frames(&g, 6); nm_fingers(0, NULL); nm_frames(&g, 10);
+    CHECK(g.wup == 5 && g.wdown == 6, "inverted: two fingers up are 3 steps down");
+    // A fast move: the steps wait (at most NM_WHEEL_MAX), one a read
+    dm_mouse_wheel(0, 0);
+    motion_now += 1000000000ull; nm_two(0.5f, 0.9f, 0.6f, 0.9f); nm_frames(&g, 1); nm_two(0.5f, 0.85f, 0.6f, 0.85f); nm_frames(&g, 1);
+    nm_two(0.5f, 0.05f, 0.6f, 0.05f); nm_frames(&g, 3);
+    CHECK(g.wup == 8, "a fast move: one step a read");
+    nm_frames(&g, 12); nm_fingers(0, NULL); nm_frames(&g, 4);
+    CHECK(g.wup == 5 + NM_WHEEL_MAX, "a fast move: the steps are capped");
+    // A settings change drops the steps still waiting
+    motion_now += 1000000000ull; nm_two(0.5f, 0.9f, 0.6f, 0.9f); nm_frames(&g, 1); nm_two(0.5f, 0.85f, 0.6f, 0.85f); nm_frames(&g, 1);
+    nm_two(0.5f, 0.35f, 0.6f, 0.35f); dm_mouse_wheel(0, 1); nm_frames(&g, 12); nm_fingers(0, NULL); nm_frames(&g, 4);
+    CHECK(g.wup == 5 + NM_WHEEL_MAX && g.wdown == 6, "a settings change drops the waiting steps");
+    dm_mouse_wheel(0, 0);
+    // Pinch in/out. A pinch with the first finger still, quick: the wheel (no right click, which it was before)
+    dm_mouse_wheel(1, 0);
+    CHECK(g_nm.pinch && !g_nm.inv, "pinch taken");
+    int wu = g.wup, wd = g.wdown, r0 = g.rdowns;
+    motion_now += 1000000000ull; nm_two(0.45f, 0.5f, 0.55f, 0.5f); nm_frames(&g, 1);
+    for (int i = 1; i <= 10; i++) { nm_two(0.45f, 0.5f, 0.55f + i * 0.01f, 0.5f); nm_frames(&g, 1); }
+    nm_fingers(0, NULL); nm_frames(&g, 10);
+    CHECK(g.wup == wu + 2 && g.wdown == wd, "pinch out 192 px: 2 steps up (the slop, then one each 54 px)");
+    CHECK(g.rdowns == r0 && !g.downs && g.px == nmx(0.45f) && g.py == nmy(0.5f), "pinch with a wheel step: no right click, the pointer at the first finger");
+    motion_now += 1000000000ull; nm_two(0.3f, 0.5f, 0.7f, 0.5f); nm_frames(&g, 1);
+    for (int i = 1; i <= 10; i++) { nm_two(0.3f + i * 0.01f, 0.5f, 0.7f - i * 0.01f, 0.5f); nm_frames(&g, 1); }
+    nm_frames(&g, 6); nm_fingers(0, NULL); nm_frames(&g, 10);
+    CHECK(g.wup == wu + 2 && g.wdown == wd + 6, "pinch in 384 px: 6 steps down");
+    CHECK(g.px == nmx(0.3f + 0.02f) || g.px == nmx(0.3f + 0.01f) || g.px == nmx(0.3f), "pinch: the pointer stays near the first finger's start");
+    // Pinch mode: a small change (within the slop), quick: still a right click; a two-finger move: the first finger hovers, no wheel
+    motion_now += 1000000000ull; nm_two(0.45f, 0.5f, 0.55f, 0.5f); nm_frames(&g, 1); nm_two(0.45f, 0.5f, 0.56f, 0.5f); nm_frames(&g, 1); nm_fingers(0, NULL); nm_frames(&g, 24);
+    CHECK(g.rdowns == r0 + 1 && g.wup == wu + 2 && g.wdown == wd + 6, "pinch mode: a two-finger tap is a right click");
+    motion_now += 1000000000ull; nm_two(0.2f, 0.5f, 0.3f, 0.5f); nm_frames(&g, 1);
+    for (int i = 1; i <= 10; i++) { nm_two(0.2f + i * 0.02f, 0.5f, 0.3f + i * 0.02f, 0.5f); nm_frames(&g, 1); }
+    nm_frames(&g, 3);
+    CHECK(abs(g.px - nmx(0.4f)) <= 1 && g.wup == wu + 2 && g.wdown == wd + 6, "pinch mode: two fingers moved together hover with the first, no wheel");
+    nm_fingers(0, NULL); nm_frames(&g, 10);
+    dm_mouse_wheel(0, 0);
+    // Two finger scroll: a third finger stops the wheel and gives no middle click
+    wu = g.wup; wd = g.wdown;
+    motion_now += 1000000000ull; nm_two(0.5f, 0.6f, 0.6f, 0.6f); nm_frames(&g, 1);
+    for (int i = 1; i <= 8; i++) { nm_two(0.5f, 0.6f - i * 0.01f, 0.6f, 0.6f - i * 0.01f); nm_frames(&g, 1); }
+    nm_frames(&g, 3); int wu1 = g.wup;
+    CHECK(wu1 > wu, "scrolling");
+    { float xy[6] = {0.5f, 0.4f, 0.6f, 0.4f, 0.7f, 0.4f}; nm_fingers(3, xy); nm_frames(&g, 3); xy[1] = xy[3] = xy[5] = 0.2f; nm_fingers(3, xy); nm_frames(&g, 6); nm_fingers(0, xy); nm_frames(&g, 10); }
+    CHECK(g.wup == wu1 && g.mdowns == 2 && g.mups == 2 && g.wdown == wd, "a third finger: the wheel stops, no middle click");
+    // A held drag (tap, then touch again and hold) with a second finger moving: no wheel, the button stays down until the lift
+    int d0 = g.downs; wu = g.wup;
+    motion_now += 1000000000ull; nm_touch(0.5f, 0.5f); motion_now += 40000000; nm_lift(); nm_frames(&g, 2); nm_touch(0.5f, 0.5f); nm_frames(&g, 16);
+    CHECK(g.downs == d0 + 1 && (g.lb & 1), "a drag is held");
+    nm_two(0.5f, 0.5f, 0.6f, 0.5f); nm_frames(&g, 1);
+    for (int i = 1; i <= 10; i++) { nm_two(0.5f, 0.5f - i * 0.02f, 0.6f, 0.5f - i * 0.02f); nm_frames(&g, 1); CHECK(g.lb & 1, "the drag stays held with two fingers"); }
+    nm_frames(&g, 3);
+    CHECK(g.wup == wu && abs(g.py - nmy(0.3f)) <= 1, "a held drag: no wheel, the pointer follows the first finger");
+    nm_fingers(0, NULL); nm_frames(&g, 24);
+    CHECK(!g.lb && g.downs == d0 + 1 && g.ups == d0 + 1, "the drag lets go at the lift");
+    // Leaving Mouse drops the waiting steps
+    motion_now += 1000000000ull; nm_two(0.5f, 0.9f, 0.6f, 0.9f); nm_frames(&g, 1); nm_two(0.5f, 0.85f, 0.6f, 0.85f); nm_frames(&g, 1);
+    nm_two(0.5f, 0.35f, 0.6f, 0.35f); wu = g.wup;
+    dm_mouse_mode(0);
+    CHECK(!dm_mouse_active() && !h_hid_NmouseStd(&h), "left Mouse with steps waiting: gone at once");
+    dm_mouse_mode(1); nm_game g2 = {g.px, g.py}; nm_frames(&g2, 12);
+    CHECK(!g2.wup && !g2.wdown, "the waiting steps do not come back with the mouse");
+    // The settings outlive the mouse going away and coming back
+    dm_mouse_wheel(1, 1); dm_mouse_mode(0); dm_mouse_mode(1);
+    CHECK(g_nm.pinch && g_nm.inv, "the wheel settings stay when Touch input comes back to Mouse");
+    dm_mouse_wheel(0, 0); dm_mouse_mode(0);
+    CHECK(!g_nm.pinch && !g_nm.inv && !dm_mouse_active(), "wheel back to the defaults, off");
+}
+
 int main(void) {
     t_sideways_joy();
     CHECK(setenv("DM_RUMBLE_LOG", "1", 1) == 0, "enable rumble diagnostics");
@@ -1247,6 +1392,7 @@ int main(void) {
     t_joy_styles();
     t_nmouse();
     t_nmouse_cfg();
+    t_nmouse_wheel();
     {
         const uint32_t id = NPAD_NO1;
         uint64_t handle = UINT64_MAX;

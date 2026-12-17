@@ -35,8 +35,8 @@ import java.util.Arrays;
  * Mouse draws nothing, whatever On-screen controls says, and every touch in the picture drives the host's emulated mouse (Native.touchMouse); Off draws nothing and every touch
  * is the game's touchscreen. DM_TOUCH_MOUSE=1 in the game's environment forces Mouse (forceMouse).
  * The Mouse settings (the same games; Game settings and the in-game panel, shown there only while Touch input is Mouse): Mouse position (Snap to touch / Keep last position),
- * Drag and drop action (Double tap then drag / Tap and hold) and Drag and drop window (100..500 ms by 50, 150 by default), each the game's own, sent to the host's mouse at
- * start and on each change (Native.touchMouseConfig).
+ * Drag and drop action (Double tap then drag / Tap and hold), Drag and drop window (100..500 ms by 50, 150 by default), Scroll wheel action (Two finger scroll / Pinch in/out)
+ * and Inverted, each the game's own, sent to the host's mouse at start and on each change (Native.touchMouseConfig).
  */
 final class TouchControls extends View {
     // DM_BTN_* (dm/host/dm_input.h, nn::hid::NpadButton order)
@@ -185,13 +185,13 @@ final class TouchControls extends View {
         if (m == null) e.remove(Prefs.gameKey("input", titleId)); else e.putInt(Prefs.gameKey("input", titleId), m);
         e.commit();
     }
-    // ---- The Mouse settings: the game's own values only ("mouse_pos@<title ID>" 0 snap / 1 keep, "mouse_drag@…" 0 double tap / 1 hold, "mouse_window@…" ms), no default
-    // of their own in Settings ----
-    static final String MOUSE_POS = "mouse_pos", MOUSE_DRAG = "mouse_drag", MOUSE_WINDOW = "mouse_window";
+    // ---- The Mouse settings: the game's own values only ("mouse_pos@<title ID>" 0 snap / 1 keep, "mouse_drag@…" 0 double tap / 1 hold, "mouse_window@…" ms,
+    // "mouse_wheel@…" 0 two finger scroll / 1 pinch in/out, "mouse_invert@…" 0 / 1 inverted), no default of their own in Settings ----
+    static final String MOUSE_POS = "mouse_pos", MOUSE_DRAG = "mouse_drag", MOUSE_WINDOW = "mouse_window", MOUSE_WHEEL = "mouse_wheel", MOUSE_INVERT = "mouse_invert";
     static final int MOUSE_WINDOW_DEFAULT = 150, MOUSE_WINDOW_MIN = 100, MOUSE_WINDOW_MAX = 500, MOUSE_WINDOW_STEP = 50;
     /** 100..500 by 50 */
     static int mouseWindowClamp(int ms) { ms = Math.max(MOUSE_WINDOW_MIN, Math.min(MOUSE_WINDOW_MAX, ms)); return (ms + MOUSE_WINDOW_STEP / 2) / MOUSE_WINDOW_STEP * MOUSE_WINDOW_STEP; }
-    /** One Mouse setting of the game: MOUSE_POS / MOUSE_DRAG 0 or 1 (0 by default), MOUSE_WINDOW in ms (150 by default) */
+    /** One Mouse setting of the game: MOUSE_POS / MOUSE_DRAG / MOUSE_WHEEL / MOUSE_INVERT 0 or 1 (0 by default), MOUSE_WINDOW in ms (150 by default) */
     static int mouseSetting(Context c, String titleId, String key) {
         boolean w = key.equals(MOUSE_WINDOW);
         int v = titleId == null ? (w ? MOUSE_WINDOW_DEFAULT : 0) : Prefs.open(c, "touch_controls").getInt(Prefs.gameKey(key, titleId), w ? MOUSE_WINDOW_DEFAULT : 0);
@@ -208,8 +208,9 @@ final class TouchControls extends View {
     void sendMouseSettings() {
         Context c = getContext();
         int pos = mouseSetting(c, game, MOUSE_POS), drag = mouseSetting(c, game, MOUSE_DRAG), win = mouseSetting(c, game, MOUSE_WINDOW);
-        if (input) Native.touchMouseConfig(pos == 1, drag == 1, win);
-        Native.note("touch mouse settings: keep=" + (pos == 1) + " hold=" + (drag == 1) + " window=" + win + "ms");   // the host logs them in words
+        int wheel = mouseSetting(c, game, MOUSE_WHEEL), inv = mouseSetting(c, game, MOUSE_INVERT);
+        if (input) Native.touchMouseConfig(pos == 1, drag == 1, win, wheel == 1, inv == 1);
+        Native.note("touch mouse settings: keep=" + (pos == 1) + " hold=" + (drag == 1) + " window=" + win + "ms pinch=" + (wheel == 1) + " inverted=" + (inv == 1));   // the host logs them in words
     }
 
     /** Settings › Show / hide button: the small button at the top centre that shows or hides the controls (on by default), the default of every game */

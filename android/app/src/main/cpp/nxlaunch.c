@@ -472,9 +472,10 @@ JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_touchControlsEnable(JNIE
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_touchMouse(JNIEnv *env, jclass cls, jboolean on) {
     (void)env; (void)cls; if (nxhost_touch_mouse) nxhost_touch_mouse(on);
 }
-// The game's Mouse settings (TouchControls.mouse*): keep last position, tap and hold to drag, the drag and drop window in ms; at start and on each change
-JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_touchMouseConfig(JNIEnv *env, jclass cls, jboolean keep, jboolean hold, jint window_ms) {
-    (void)env; (void)cls; if (nxhost_touch_mouse_config) nxhost_touch_mouse_config(keep, hold, window_ms);
+// The game's Mouse settings (TouchControls.mouse*): keep last position, tap and hold to drag, the drag and drop window in ms, the scroll wheel by pinch in/out (else two
+// finger scroll), the wheel inverted; at start and on each change
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_touchMouseConfig(JNIEnv *env, jclass cls, jboolean keep, jboolean hold, jint window_ms, jboolean pinch, jboolean inverted) {
+    (void)env; (void)cls; if (nxhost_touch_mouse_config) nxhost_touch_mouse_config(keep, hold, window_ms, pinch, inverted);
 }
 // The launcher's layout (TouchControlsView): six floats per control, kind, buttons, stick, x, y, r (input_android.h). The number the host kept; -1 = this host draws none
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_touchControlsSet(JNIEnv *env, jclass cls, jfloatArray a) {

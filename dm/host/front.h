@@ -63,6 +63,9 @@ void dm_mouse_mode(int mouse);
 // The launcher's Mouse settings for that mouse (hle_nmouse.h nm_cfg): keep = Mouse position "Keep last position" (else Snap to touch), hold = Drag and drop action "Tap and
 // hold" (else Double tap then drag), window_ms = Drag and drop window (100..500, by 50). Defaults 0, 0, 150. At start and on each change, any thread, before the game starts too
 void dm_mouse_config(int keep, int hold, int window_ms);
+// The launcher's Scroll wheel action for that mouse (hle_nmouse.h nm_wheel_cfg): pinch = "Pinch in/out" (else "Two finger scroll"), inverted = "Inverted" (the wheel's direction
+// turned round). Defaults 0, 0. At start and on each change, any thread, before the game starts too
+void dm_mouse_wheel(int pinch, int inverted);
 
 // Save not written (called by the host's hle_fs.c; the iOS front end provides a strong implementation of the same name that shows the native prompt "Not enough storage. Progress was not saved"; the default weak implementation only logs).
 // Timing: when a save write fails (disk full etc.) within one of the game's save transactions (between two Commits), so that this Commit is refused and the previously committed save is unchanged, it is called once per refused transaction;

@@ -284,8 +284,8 @@ void nxhost_touch_mouse(bool on) {
     pthread_mutex_unlock(&g_mu);
     dm_mouse_mode(on);
 }
-// The launcher's Mouse settings (Mouse position, Drag and drop action, Drag and drop window): straight to the emulated mouse
-void nxhost_touch_mouse_config(int keep, int hold, int window_ms) { dm_mouse_config(keep, hold, window_ms); }
+// The launcher's Mouse settings (Mouse position, Drag and drop action, Drag and drop window, Scroll wheel action, Inverted): straight to the emulated mouse
+void nxhost_touch_mouse_config(int keep, int hold, int window_ms, int pinch, int inverted) { dm_mouse_config(keep, hold, window_ms); dm_mouse_wheel(pinch, inverted); }
 int nxhost_touch_controls_set(const nxhost_touch_control *c, int n) {
     pthread_mutex_lock(&g_mu); touch_once();
     int kept = 0, r = nxin_touch_set_layout(&g_touch, c, n, &kept);

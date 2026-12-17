@@ -1117,7 +1117,7 @@ HLE_FORCE("_ZN2nn3hid38StoreSixAxisSensorCalibrationParameterERKNS0_19SixAxisSen
     return RES_OK;
 }
 // The touch screen as a mouse (DM_TOUCH_MOUSE=1, hle_nmouse.h): the front end sends its fingers to dm_mouse_set instead of dm_touch_set, and the Nmouse calls below report one
-// standard mouse (GetStandardMouseNmouseHandle, NmouseType bit 3) whose pointer and left button follow them. A standard mouse, not a Joy-Con one: a game counts a device of type
+// standard mouse (GetStandardMouseNmouseHandle, NmouseType bit 3) whose pointer, buttons and wheel follow them. A standard mouse, not a Joy-Con one: a game counts a device of type
 // bit 3 with no other condition, and keeps taking gamepad events beside it (Mewgenics main+0x9e7a40, main+0x9e73a0 drops some only beside a Joy-Con mouse, types 1|2), so a
 // controller still works. With the switch off (any other value, or unset) every answer is the one before. The range of InitializeNmouse is kept either way: the game passes its
 // window size once, at boot. The launcher's Touch input setting (Mouse, for a profile with touch_mouse) turns the same mouse on and off while the game runs (dm_mouse_mode);
@@ -1130,6 +1130,7 @@ static int g_nm_mode = -1;                 // DM_TOUCH_MOUSE, read at the game's
 static int g_nm_front;                     // under g_nm_mu: the launcher's Touch input is Mouse (dm_mouse_mode)
 static int g_nm_keep, g_nm_hold;           // under g_nm_mu: the launcher's Mouse settings (dm_mouse_config), kept here as nm_init clears the mouse
 static uint64_t g_nm_win = NM_DTAP_NS;
+static int g_nm_pinch, g_nm_inv;           // under g_nm_mu: the launcher's Scroll wheel action (Pinch in/out, else Two finger scroll) and Inverted (dm_mouse_wheel)
 static _Atomic int g_nm_live;              // the switch or the launcher's setting is on and the range is known: the mouse answers and dm_mouse_set drives it
 // Leaving: the setting left Mouse with a button down. The device stays for NM_LEAVE_READS more reads that report every button up, so the game takes the release before the mouse
 // goes away (a game that loses its mouse with a button down can keep that button held); the fingers go back to the touch screen at once
@@ -1155,7 +1156,7 @@ static void nm_apply(int restart) {   // under g_nm_mu: on while DM_TOUCH_MOUSE=
     } else if (want && (restart || !was)) {
         g_nm_leave = 0; atomic_store_explicit(&g_nm_leaving, 0, memory_order_release);
         int keep = !restart && g_nm.wb_have; int32_t kx = g_nm.wbx, ky = g_nm.wby;   // on again while the game runs: its pointer is where it last wrote it back, not at the centre
-        nm_init(&g_nm, w, h); nm_cfg(&g_nm, g_nm_keep, g_nm_hold, g_nm_win);
+        nm_init(&g_nm, w, h); nm_cfg(&g_nm, g_nm_keep, g_nm_hold, g_nm_win); nm_wheel_cfg(&g_nm, g_nm_pinch, g_nm_inv);
         if (keep) nm_writeback(&g_nm, kx, ky);
         atomic_store_explicit(&g_nm_live, 1, memory_order_release);
         LOG("hid: %s: the touch screen drives an emulated mouse (one standard mouse) in the game's %dx%d pointer range: touch to point, tap to click, %s to drag",
@@ -1193,6 +1194,14 @@ void dm_mouse_config(int keep, int hold, int window_ms) {
     if (nm_cfg(&g_nm, g_nm_keep, g_nm_hold, g_nm_win)) nm_logf("settings", &g_nm);
     pthread_mutex_unlock(&g_nm_mu);
 }
+void dm_mouse_wheel(int pinch, int inverted) {
+    pthread_mutex_lock(&g_nm_mu);
+    if (g_nm_pinch != !!pinch || g_nm_inv != !!inverted)
+        LOG("hid: the touch mouse's scroll wheel: %s%s", pinch ? "pinch in/out" : "two finger scroll", inverted ? ", inverted" : "");
+    g_nm_pinch = !!pinch; g_nm_inv = !!inverted;
+    nm_wheel_cfg(&g_nm, g_nm_pinch, g_nm_inv);
+    pthread_mutex_unlock(&g_nm_mu);
+}
 int dm_mouse_active(void) { return atomic_load_explicit(&g_nm_live, memory_order_acquire) && !atomic_load_explicit(&g_nm_leaving, memory_order_acquire); }
 void dm_mouse_set(const dm_touch *t, int n) {
     if (!dm_mouse_active()) return;
@@ -1227,7 +1236,8 @@ HLE_FORCE("_ZN2nn3hid15GetNmouseStatesEPiPNS0_11NmouseStateEiNS0_12NmouseHandleE
         pthread_mutex_unlock(&g_nm_mu); *count = 0; return 1;
     }
     uint32_t b = g_nm.b; *count = nm_read(&g_nm, out, n, now_ns());
-    if (b != g_nm.b) nm_logf(g_nm.b & 1 ? "left down" : g_nm.b & 2 ? "right down" : "buttons up", &g_nm);
+    if (b != g_nm.b) nm_logf(g_nm.b & 1 ? "left down" : g_nm.b & 2 ? "right down" : g_nm.b & 4 ? "middle down" : "buttons up", &g_nm);
+    else if (g_nm.wout) nm_logf(g_nm.wout > 0 ? "wheel up" : "wheel down", &g_nm);
     else if (g_nm.down && g_nm.seq % 30 == 0) nm_logf("pointer", &g_nm);
     if (atomic_load_explicit(&g_nm_leaving, memory_order_acquire)) g_nm_leave--;   // one more read with the buttons up
     pthread_mutex_unlock(&g_nm_mu);
