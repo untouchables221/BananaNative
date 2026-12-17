@@ -1373,6 +1373,55 @@ static void t_nmouse_wheel(void) {
     CHECK(!g_nm.pinch && !g_nm.inv && !dm_mouse_active(), "wheel back to the defaults, off");
 }
 
+// A cancelled touch (dm_mouse_cancel, then no fingers) with three fingers or the wheel: no middle click, a held middle button let go, no wheel steps left waiting
+static void t_nmouse_cancel_wheel(void) {
+    g_nm_mode = 0; dm_mouse_mode(1); dm_mouse_config(0, 0, 150); dm_mouse_wheel(0, 0);
+    uint64_t h = 0; CHECK(dm_mouse_active() && h_hid_NmouseStd(&h) && h == NM_HANDLE, "cancel, wheel: the mouse is on");
+    nm_game g = {960, 540}; nm_frames(&g, 2);
+    float xy[6] = {0.3f, 0.3f, 0.4f, 0.3f, 0.5f, 0.3f};
+    int m0, u0;
+    // Three fingers, then a cancel: no middle click (lifted, the same touch is one)
+    m0 = g.mdowns; motion_now += 1000000000ull; nm_fingers(1, xy); nm_frames(&g, 1); nm_fingers(2, xy); nm_frames(&g, 1); nm_fingers(3, xy); nm_frames(&g, 2); nm_fingers(0, xy); nm_frames(&g, 24);
+    CHECK(g.mdowns == m0 + 1, "cancel, three fingers: (the same touch lifted is a middle click)");
+    m0 = g.mdowns; motion_now += 1000000000ull; nm_fingers(1, xy); nm_frames(&g, 1); nm_fingers(2, xy); nm_frames(&g, 1); nm_fingers(3, xy); nm_frames(&g, 2);
+    dm_mouse_cancel(); nm_fingers(0, xy); nm_frames(&g, 24);
+    CHECK(g.mdowns == m0 && !g.rdowns && !g.downs && !g.lb, "cancel, three fingers: no middle click, no other click");
+    // Three fingers held still (the middle button held), then a cancel: the button goes up, no click after it
+    m0 = g.mdowns; u0 = g.mups; motion_now += 1000000000ull; nm_fingers(3, xy); nm_frames(&g, 22);
+    CHECK(g.mdowns == m0 + 1 && (g.lb & 4), "cancel, three fingers held: the middle button is held");
+    dm_mouse_cancel(); nm_fingers(0, xy); nm_frames(&g, 24);
+    CHECK(g.mdowns == m0 + 1 && g.mups == u0 + 1 && !g.lb && !g.rdowns && !g.downs, "cancel, three fingers held: the middle button is let go, no extra click");
+    // The middle button's press is waiting (no read since the tap time ended), then a cancel: the press is dropped, the game sees no middle click
+    m0 = g.mdowns; u0 = g.mups; motion_now += 1000000000ull; nm_fingers(3, xy); motion_now += 350000000; nm_fingers(3, xy);
+    CHECK(g_nm.mhold && g_nm.qn == 1, "cancel, three fingers held: the middle press is queued, not reported");
+    dm_mouse_cancel(); nm_fingers(0, xy); nm_frames(&g, 24);
+    CHECK(g.mdowns == m0 && g.mups == u0 && !g.lb && !g_nm.qn, "cancel, three fingers held: a press not reported yet is dropped: no middle click");
+    // Two finger scroll: steps still waiting at a cancel are dropped (lifted, they still go out)
+    for (int c = 0; c < 2; c++) {
+        int w0 = g.wup; motion_now += 1000000000ull;
+        nm_two(0.4f, 0.7f, 0.5f, 0.7f); nm_frames(&g, 1); nm_two(0.4f, 0.67f, 0.5f, 0.67f); nm_two(0.4f, 0.37f, 0.5f, 0.37f);
+        CHECK(g_nm.wq == 6, "cancel, two finger scroll: six steps waiting");
+        if (c) dm_mouse_cancel();
+        nm_fingers(0, xy); nm_frames(&g, 24);
+        CHECK(c ? g.wup == w0 && !g_nm.wq : g.wup == w0 + 6, c ? "cancel, two finger scroll: the steps waiting are dropped" : "cancel, two finger scroll: (lifted, the six steps go out)");
+        CHECK(!g.rdowns && !g.downs && !g.lb, "cancel, two finger scroll: no click");
+    }
+    // Pinch in/out: the same
+    dm_mouse_wheel(1, 0);
+    { int w0 = g.wup; motion_now += 1000000000ull;
+      nm_two(0.4f, 0.5f, 0.6f, 0.5f); nm_frames(&g, 1); nm_two(0.39f, 0.5f, 0.61f, 0.5f); nm_two(0.25f, 0.5f, 0.75f, 0.5f);
+      CHECK(g_nm.wq > 0, "cancel, pinch: steps waiting");
+      dm_mouse_cancel(); nm_fingers(0, xy); nm_frames(&g, 24);
+      CHECK(g.wup == w0 && !g_nm.wq && !g_nm.wmode && !g.rdowns && !g.lb, "cancel, pinch: the steps waiting are dropped, no click"); }
+    dm_mouse_wheel(0, 0);
+    // After a cancel the wheel works as before
+    { int w0 = g.wup; motion_now += 1000000000ull;
+      nm_two(0.4f, 0.7f, 0.5f, 0.7f); nm_frames(&g, 1); nm_two(0.4f, 0.67f, 0.5f, 0.67f); nm_frames(&g, 1); nm_two(0.4f, 0.565f, 0.5f, 0.565f); nm_frames(&g, 4); nm_fingers(0, xy); nm_frames(&g, 24);
+      CHECK(g.wup == w0 + 2 && !g.rdowns, "cancel: the next two finger scroll sends its steps"); }
+    dm_mouse_mode(0);
+    CHECK(!dm_mouse_active(), "cancel, wheel: off");
+}
+
 int main(void) {
     t_sideways_joy();
     CHECK(setenv("DM_RUMBLE_LOG", "1", 1) == 0, "enable rumble diagnostics");
@@ -1400,6 +1449,7 @@ int main(void) {
         CHECK(handle == UINT64_MAX, "a failed bus lookup leaves the handle untouched");
     }
     t_nmouse_cancel();
+    t_nmouse_cancel_wheel();
     printf("hid players: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
