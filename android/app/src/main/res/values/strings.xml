@@ -73,6 +73,8 @@
     <string name="game_mouse_drag">Drag and drop action</string>
     <string name="game_mouse_window">Drag and drop window</string>
     <string name="game_mouse_window_ms">Drag and drop window %1$d ms</string>
+    <string name="game_mouse_wheel">Scroll wheel action</string>
+    <string name="game_mouse_wheel_inverted">Inverted</string>
     <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">Open settings</string>
     <string name="common_play">Play</string>
@@ -782,6 +784,10 @@
     <string-array name="arr_mouse_drag">
         <item>Double tap then drag</item>
         <item>Tap and hold</item>
+    </string-array>
+    <string-array name="arr_mouse_wheel">
+        <item>Two finger scroll</item>
+        <item>Pinch in/out</item>
     </string-array>
     <string-array name="arr_pad_open">
         <item>Home, or hold − and + (half a second)</item>

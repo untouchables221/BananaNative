@@ -62,6 +62,8 @@
     <string name="game_mouse_drag">Azione di trascinamento</string>
     <string name="game_mouse_window">Finestra di trascinamento</string>
     <string name="game_mouse_window_ms">Finestra di trascinamento %1$d ms</string>
+    <string name="game_mouse_wheel">Azione della rotellina</string>
+    <string name="game_mouse_wheel_inverted">Invertito</string>
     <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">Apri impostazioni</string>
     <string name="common_play">Gioca</string>
@@ -738,6 +740,10 @@
     <string-array name="arr_mouse_drag">
         <item>Doppio tocco poi trascina</item>
         <item>Tocca e tieni premuto</item>
+    </string-array>
+    <string-array name="arr_mouse_wheel">
+        <item>Scorrimento a due dita</item>
+        <item>Pizzica per ingrandire/ridurre</item>
     </string-array>
     <string-array name="arr_pad_open">
         <item>Home, oppure tieni premuti − e + (mezzo secondo)</item>

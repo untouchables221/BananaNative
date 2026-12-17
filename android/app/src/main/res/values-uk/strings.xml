@@ -62,6 +62,8 @@
     <string name="game_mouse_drag">Дія перетягування</string>
     <string name="game_mouse_window">Час перетягування</string>
     <string name="game_mouse_window_ms">Час перетягування %1$d мс</string>
+    <string name="game_mouse_wheel">Дія коліщатка прокрутки</string>
+    <string name="game_mouse_wheel_inverted">Інвертовано</string>
     <string name="game_n_ms">%1$d мс</string>
     <string name="common_open_settings">Відкрити налаштування</string>
     <string name="common_play">Грати</string>
@@ -741,6 +743,10 @@
     <string-array name="arr_mouse_drag">
         <item>Двічі торкнутися й перетягнути</item>
         <item>Торкнутися й утримувати</item>
+    </string-array>
+    <string-array name="arr_mouse_wheel">
+        <item>Прокрутка двома пальцями</item>
+        <item>Зведення/розведення пальців</item>
     </string-array>
     <string-array name="arr_pad_open">
         <item>Home або утримання − і + (пів секунди)</item>

@@ -62,6 +62,8 @@
     <string name="game_mouse_drag">إجراء السحب والإفلات</string>
     <string name="game_mouse_window">مهلة السحب والإفلات</string>
     <string name="game_mouse_window_ms">مهلة السحب والإفلات %1$d ms</string>
+    <string name="game_mouse_wheel">إجراء عجلة التمرير</string>
+    <string name="game_mouse_wheel_inverted">معكوس</string>
     <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">فتح الإعدادات</string>
     <string name="common_play">تشغيل</string>
@@ -747,6 +749,10 @@
     <string-array name="arr_mouse_drag">
         <item>النقر مرتين ثم السحب</item>
         <item>النقر مع الاستمرار</item>
+    </string-array>
+    <string-array name="arr_mouse_wheel">
+        <item>التمرير بإصبعين</item>
+        <item>القرص للتكبير/التصغير</item>
     </string-array>
     <string-array name="arr_pad_open">
         <item>زر Home، أو اضغط مطولًا على − و+ (نصف ثانية)</item>

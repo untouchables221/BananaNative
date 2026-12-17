@@ -62,6 +62,8 @@
     <string name="game_mouse_drag">Przeciąganie i upuszczanie</string>
     <string name="game_mouse_window">Czas przeciągania</string>
     <string name="game_mouse_window_ms">Czas przeciągania %1$d ms</string>
+    <string name="game_mouse_wheel">Działanie kółka przewijania</string>
+    <string name="game_mouse_wheel_inverted">Odwrócone</string>
     <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">Otwórz ustawienia</string>
     <string name="common_play">Graj</string>
@@ -741,6 +743,10 @@
     <string-array name="arr_mouse_drag">
         <item>Dotknij dwa razy i przeciągnij</item>
         <item>Dotknij i przytrzymaj</item>
+    </string-array>
+    <string-array name="arr_mouse_wheel">
+        <item>Przewijanie dwoma palcami</item>
+        <item>Szczypanie (przybliż/oddal)</item>
     </string-array>
     <string-array name="arr_pad_open">
         <item>Home lub przytrzymaj − i + (pół sekundy)</item>

@@ -607,6 +607,10 @@ final class GameSettings {
                     .value(Tx.arr(R.array.arr_mouse_drag)[TouchControls.mouseSetting(a, id, TouchControls.MOUSE_DRAG)]).chevron(a), () -> TouchControls.ownMouseSetting(a, id, TouchControls.MOUSE_DRAG)));
             controls.add(own.add(new Ui.Setting(a, "⏱️", Tx.s(R.string.game_mouse_window), v -> mouseChoice(a, g, TouchControls.MOUSE_WINDOW, R.string.game_mouse_window, mouseWindows(), again))
                     .value(Tx.s(R.string.game_n_ms, TouchControls.mouseSetting(a, id, TouchControls.MOUSE_WINDOW))).chevron(a), () -> TouchControls.ownMouseSetting(a, id, TouchControls.MOUSE_WINDOW)));
+            controls.add(own.add(new Ui.Setting(a, "🖱️", Tx.s(R.string.game_mouse_wheel), v -> mouseChoice(a, g, TouchControls.MOUSE_WHEEL, R.string.game_mouse_wheel, Tx.arr(R.array.arr_mouse_wheel), again))
+                    .value(Tx.arr(R.array.arr_mouse_wheel)[TouchControls.mouseSetting(a, id, TouchControls.MOUSE_WHEEL)]).chevron(a), () -> TouchControls.ownMouseSetting(a, id, TouchControls.MOUSE_WHEEL)));
+            controls.add(own.add(new Ui.Setting(a, "🔃", Tx.s(R.string.game_mouse_wheel_inverted), null)   // the scroll wheel's direction turned round; off by default
+                    .toggle(a, TouchControls.mouseSetting(a, id, TouchControls.MOUSE_INVERT) == 1, (b, on) -> { TouchControls.mouseSetting(a, id, TouchControls.MOUSE_INVERT, on ? 1 : null); refresh[0].run(); }), () -> TouchControls.mouseSetting(a, id, TouchControls.MOUSE_INVERT) == 1));
         }
         controls.add(own.keeps(new Ui.Setting(a, "🕹️", Tx.s(R.string.common_button_mapping), v -> PadMapUi.forGame(a, g, again)).value(PadMapUi.label(a, id)).chevron(a), () -> Prefs.ownPadMap(a, id)));
         rare.accept(CONTROLS, own.add(new Ui.Setting(a, "🅰️", Tx.s(R.string.game_xbox_button_labels), v -> xbox(a, g, again)).value(Prefs.xboxLabel(Prefs.xboxButtons(a, id))).chevron(a), () -> Prefs.ownXboxButtons(a, id)));
@@ -1306,7 +1310,7 @@ final class GameSettings {
         for (int i = 0; i < n; i++) r[i] = Tx.s(R.string.game_n_ms, TouchControls.MOUSE_WINDOW_MIN + i * TouchControls.MOUSE_WINDOW_STEP);
         return r;
     }
-    /** One Mouse setting of a game (TouchControls.mouseSetting): the list's first choice is the default (Snap to touch, Double tap then drag, 150 ms) */
+    /** One Mouse setting of a game (TouchControls.mouseSetting): the list's first choice is the default (Snap to touch, Double tap then drag, 150 ms, Two finger scroll) */
     private static void mouseChoice(MainActivity a, Game g, String key, int title, String[] items, Runnable done) {
         boolean w = key.equals(TouchControls.MOUSE_WINDOW);
         int dflt = w ? (TouchControls.MOUSE_WINDOW_DEFAULT - TouchControls.MOUSE_WINDOW_MIN) / TouchControls.MOUSE_WINDOW_STEP : 0, v = TouchControls.mouseSetting(a, g.titleId, key);

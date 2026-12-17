@@ -62,6 +62,8 @@
     <string name="game_mouse_drag">Drag-and-drop-Aktion</string>
     <string name="game_mouse_window">Drag-and-drop-Zeitfenster</string>
     <string name="game_mouse_window_ms">Drag-and-drop-Zeitfenster %1$d ms</string>
+    <string name="game_mouse_wheel">Mausrad-Aktion</string>
+    <string name="game_mouse_wheel_inverted">Umgekehrt</string>
     <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">Einstellungen öffnen</string>
     <string name="common_play">Spielen</string>
@@ -735,6 +737,10 @@
     <string-array name="arr_mouse_drag">
         <item>Doppeltippen, dann ziehen</item>
         <item>Tippen und halten</item>
+    </string-array>
+    <string-array name="arr_mouse_wheel">
+        <item>Mit zwei Fingern scrollen</item>
+        <item>Zusammen-/Auseinanderziehen</item>
     </string-array>
     <string-array name="arr_pad_open">
         <item>Home oder − und + halten (eine halbe Sekunde)</item>

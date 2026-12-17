@@ -62,6 +62,8 @@
     <string name="game_mouse_drag">Acción de arrastrar y soltar</string>
     <string name="game_mouse_window">Ventana de arrastrar y soltar</string>
     <string name="game_mouse_window_ms">Ventana de arrastrar y soltar %1$d ms</string>
+    <string name="game_mouse_wheel">Acción de la rueda</string>
+    <string name="game_mouse_wheel_inverted">Invertido</string>
     <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">Abrir ajustes</string>
     <string name="common_play">Jugar</string>
@@ -738,6 +740,10 @@
     <string-array name="arr_mouse_drag">
         <item>Doble toque y arrastrar</item>
         <item>Tocar y mantener</item>
+    </string-array>
+    <string-array name="arr_mouse_wheel">
+        <item>Desplazar con dos dedos</item>
+        <item>Pellizcar para acercar/alejar</item>
     </string-array>
     <string-array name="arr_pad_open">
         <item>Inicio, o mantener − y + (medio segundo)</item>

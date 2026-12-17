@@ -62,6 +62,8 @@
     <string name="game_mouse_drag">Sürükle ve bırak eylemi</string>
     <string name="game_mouse_window">Sürükle ve bırak süresi</string>
     <string name="game_mouse_window_ms">Sürükle ve bırak süresi %1$d ms</string>
+    <string name="game_mouse_wheel">Kaydırma tekerleği eylemi</string>
+    <string name="game_mouse_wheel_inverted">Ters</string>
     <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">Ayarları aç</string>
     <string name="common_play">Oyna</string>
@@ -735,6 +737,10 @@
     <string-array name="arr_mouse_drag">
         <item>Çift dokun ve sürükle</item>
         <item>Dokun ve basılı tut</item>
+    </string-array>
+    <string-array name="arr_mouse_wheel">
+        <item>İki parmakla kaydırma</item>
+        <item>Sıkıştırarak yakınlaştır/uzaklaştır</item>
     </string-array>
     <string-array name="arr_pad_open">
         <item>Home veya − ve + basılı tut (yarım saniye)</item>

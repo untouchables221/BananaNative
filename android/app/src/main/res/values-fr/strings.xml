@@ -62,6 +62,8 @@
     <string name="game_mouse_drag">Action de glisser-déposer</string>
     <string name="game_mouse_window">Délai du glisser-déposer</string>
     <string name="game_mouse_window_ms">Délai du glisser-déposer %1$d ms</string>
+    <string name="game_mouse_wheel">Action de la molette</string>
+    <string name="game_mouse_wheel_inverted">Inversé</string>
     <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">Ouvrir les paramètres</string>
     <string name="common_play">Jouer</string>
@@ -738,6 +740,10 @@
     <string-array name="arr_mouse_drag">
         <item>Toucher deux fois puis glisser</item>
         <item>Toucher et maintenir</item>
+    </string-array>
+    <string-array name="arr_mouse_wheel">
+        <item>Défilement à deux doigts</item>
+        <item>Pincer pour zoomer/dézoomer</item>
     </string-array>
     <string-array name="arr_pad_open">
         <item>Accueil, ou maintenir − et + (une demi-seconde)</item>

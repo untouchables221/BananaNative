@@ -241,7 +241,7 @@ final class TouchControls extends View {
     /** Reset to defaults (Prefs.resetGame): the game's own On-screen controls, Touch input and Mouse settings go with its look; the layouts are not a game's */
     static void gameDefault(Context c, String titleId) {
         lookDefault(c, titleId);
-        Prefs.remove(file(c), OwnSetting.ownKeys(new String[] {"mode", "input", MOUSE_POS, MOUSE_DRAG, MOUSE_WINDOW}, titleId));
+        Prefs.remove(file(c), OwnSetting.ownKeys(new String[] {"mode", "input", MOUSE_POS, MOUSE_DRAG, MOUSE_WINDOW, MOUSE_WHEEL, MOUSE_INVERT}, titleId));
     }
 
     /** The in-game panel's switch: kept (the running game's own value), and applied at once */
@@ -832,8 +832,9 @@ final class TouchControls extends View {
             for (int i = 0; i < INPUT_NAMES.length; i++) { RadioButton b = new RadioButton(ctx); b.setId(4100 + i); b.setText(Tx.arr(dev.nxnative.android.R.array.arr_touch_input)[i]); b.setEnabled(!forcedMouse); ig.addView(b); }
             ig.check(4100 + touchInput);
             box.addView(ig);
-            // The Mouse rows, shown only while Touch input is Mouse (no help text): Mouse position, Drag and drop action (radios one under the other), Drag and drop window
-            TextView pl = new TextView(ctx), dl = new TextView(ctx), wl = new TextView(ctx);
+            // The Mouse rows, shown only while Touch input is Mouse (no help text): Mouse position, Drag and drop action (radios one under the other), Drag and drop window,
+            // Scroll wheel action (radios) and Inverted (a checkbox)
+            TextView pl = new TextView(ctx), dl = new TextView(ctx), wl = new TextView(ctx), sl2 = new TextView(ctx);
             pl.setText(Tx.s(dev.nxnative.android.R.string.game_mouse_position));
             dl.setText(Tx.s(dev.nxnative.android.R.string.game_mouse_drag));
             RadioGroup pg = new RadioGroup(ctx), dg = new RadioGroup(ctx);
@@ -857,7 +858,17 @@ final class TouchControls extends View {
                 @Override public void onStartTrackingTouch(SeekBar b) {}
                 @Override public void onStopTrackingTouch(SeekBar b) {}
             });
-            android.view.View[] mouseRows = {pl, pg, dl, dg, wl, ws};
+            sl2.setText(Tx.s(dev.nxnative.android.R.string.game_mouse_wheel));
+            RadioGroup sg = new RadioGroup(ctx);
+            sg.setOrientation(RadioGroup.VERTICAL);
+            for (int i = 0; i < 2; i++) { RadioButton b = new RadioButton(ctx); b.setId(4220 + i); b.setText(Tx.arr(dev.nxnative.android.R.array.arr_mouse_wheel)[i]); sg.addView(b); }
+            sg.check(4220 + mouseSetting(ctx, game, MOUSE_WHEEL));
+            sg.setOnCheckedChangeListener((g, id) -> { mouseSetting(ctx, game, MOUSE_WHEEL, id - 4220); sendMouseSettings(); });
+            CheckBox ib = new CheckBox(ctx);
+            ib.setText(Tx.s(dev.nxnative.android.R.string.game_mouse_wheel_inverted));
+            ib.setChecked(mouseSetting(ctx, game, MOUSE_INVERT) == 1);
+            ib.setOnCheckedChangeListener((b, on) -> { mouseSetting(ctx, game, MOUSE_INVERT, on ? 1 : 0); sendMouseSettings(); });
+            android.view.View[] mouseRows = {pl, pg, dl, dg, wl, ws, sl2, sg, ib};
             for (android.view.View v : mouseRows) box.addView(v);
             TextView ml = new TextView(ctx);   // the Auto / On / Off radios below are the on-screen controls' own
             ml.setText(Tx.s(dev.nxnative.android.R.string.common_on_screen_controls));

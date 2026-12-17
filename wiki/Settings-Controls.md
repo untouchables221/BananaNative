@@ -14,11 +14,13 @@ How you play: the on-screen controls, a controller, rumble, button mapping and m
 ## Touch input
 
 - **What it does:** only for a game that reads a mouse (Mewgenics). On the game page (Controls tab) and in the in-game panel (Controls tab): **Virtual gamepad** (default) keeps the on-screen controls as set above; **Mouse** hides them and turns the touch screen into the game's mouse; **Off** hides them and leaves touches to the game's touch screen. A change applies at once while the game runs. A controller works in all three.
-- **Mouse:** touch and slide to point (hover, no click), a quick tap is a left click, tap then touch again near it within the drag and drop window and hold or move to drag (that first tap does not click), two quick taps are a double click, a quick two-finger tap is a right click. A single tap's click comes one window after the finger lifts: the time a second touch has to make it a drag or a double click.
+- **Mouse:** touch and slide to point (hover, no click), a quick tap is a left click, tap then touch again near it within the drag and drop window and hold or move to drag (that first tap does not click), two quick taps are a double click, a quick two-finger tap is a right click, a quick three-finger tap is a middle click (Tactical View in Mewgenics), and three fingers held still hold the middle button down until you lift (the pointer does not move meanwhile). Two fingers turn the mouse wheel (Zoom In / Zoom Out in Mewgenics), as the Scroll wheel action below says; once the wheel turns, the pointer stays where it is until you lift. A single tap's click comes one window after the finger lifts: the time a second touch has to make it a drag or a double click.
 - **Mouse settings** (shown only while Touch input is Mouse; in the in-game panel they take the place of the on-screen controls' rows):
   - **Mouse position:** **Snap to touch** (default) moves the pointer to the finger; **Keep last position** leaves it where it is and moves it by the finger's movement, like a trackpad, and taps click where the pointer is.
   - **Drag and drop action:** **Double tap then drag** (default, as above) or **Tap and hold**: keep the finger still for the window to press the button, then move to drag; lifting sooner is a click at once.
   - **Drag and drop window:** 100 to 500 ms (default 150 ms): the time for the second tap, or the hold, and the delay of a single click with Double tap then drag.
+  - **Scroll wheel action:** **Two finger scroll** (default): move two fingers up for wheel up (Zoom In), down for wheel down; or **Pinch in/out**: move two fingers apart for wheel up, together for wheel down (moving two fingers together then only moves the pointer).
+  - **Inverted** (a checkbox, off by default): turns the wheel's direction round.
 - **Switching back:** Mouse and Off draw no panel handle; open the in-game panel with Back or the controller's buttons (Open the in-game panel, below).
 
 ## Screen rotation
