@@ -30,6 +30,7 @@ static uint32_t g_pend[64][16]; static uint64_t g_pend_f[64]; static int g_pend_
 static int g_timeouts;
 static const uint8_t *g_xret[QS_NRET]; static int g_nxret;
 static uint32_t g_cur_eff[16]; static int g_ncur_eff;
+static void (*g_on_sig)(uint64_t sig);
 
 static int t_exec(const uint8_t *p, int depth, qs_cont *out) {
     for (;;) {
@@ -63,6 +64,7 @@ static void t_post(uint64_t fence, uint64_t signal) {
     g_npend = k;
     for (int e = 0; e < g_ncur_eff; e++) g_effects[g_neffects++] = g_cur_eff[e];
     g_ncur_eff = 0;
+    if (g_on_sig) g_on_sig(signal);
 }
 static int t_run(void *ctx, qs_sub *s) {
     (void)ctx; int parked = 0;
@@ -83,6 +85,7 @@ static void reset(void) {
     qs_ev_free(&sc); memset(&sc, 0, sizeof sc);
     sc.run = t_run; sc.done = t_done; sc.now = t_now; sc.timeout = t_timeout; sc.park_ns = 200000000;
     g_done = g_now = g_want = 0; g_norder = g_ncommit = g_neffects = g_npend = g_timeouts = g_ncur_eff = 0;
+    g_on_sig = NULL;
 }
 static uint64_t g_fence;
 static void submit(uint64_t serial, int n, const list_t *const *l, qs_wsnap *ws, int nws) {
@@ -332,6 +335,124 @@ static void test_gate(void) {
     qs_gate_ban(&sc, &cpu); CHECK(!qs_gw_cpu(&sc, &cpu), "a banned word is not a CPU event");
 }
 
+// Gate learning by what released a park: a producer's signal that lands before the worker looks at the park again leaves its value in the word, and was counted as a release
+// by memory, so a GPU event became a CPU event after QS_GATE_LEARN such releases and its next wait a gate (the producer behind it on the one queue: the GPU idle for the park
+// time). Each round keeps the timeline invariant (g_done <= sc.sig): the producer (queue 1, lower fence) parks on a separate event, the consumer (queue 5, higher fence)
+// parks on e, a trigger on queue 9 releases the producer so its commit signals its own fence, and that signalled fence completes and writes e before qs_poll checks queue 5
+static qs_sub *mk_sub(uint64_t serial, const list_t *l, const volatile uint32_t *w0, uint32_t w0mode, uint32_t w0value) {
+    qs_sub *s = calloc(1, sizeof *s); s->serial = serial; s->fence = ++g_fence; s->nh = 1;
+    const uint8_t **h = malloc(sizeof *h); h[0] = l->b; s->h = h;
+    if (w0) { s->w0kind = 1; s->w0word = (volatile uint32_t *)w0; s->w0mode = w0mode; s->w0value = w0value; }
+    return s;
+}
+static volatile uint32_t *g_land_word; static uint64_t g_land_fence; static int g_land_hit;
+static void land_on_sig(uint64_t sig) {
+    if (g_land_word && !g_land_hit && sig >= g_land_fence) {
+        *g_land_word = qs_ev_value(&sc, g_land_word);
+        g_done = sig;
+        g_land_hit = 1;
+    }
+}
+static void land(void) { CHECK(sc.sig == g_fence, "all fences signalled before completion (%llu/%llu)", (unsigned long long)sc.sig, (unsigned long long)g_fence); g_done = sc.sig; }
+// One round on word e: the consumer (queue 5) waits for value with wmode; the producer (queue 1) signals sv with smode; whole: the wait is the consumer's first. Returns
+// whether the consumer parked (0: it went on at once, gated or held)
+static int landed_round(volatile uint32_t *e, uint32_t wmode, uint32_t value, uint32_t smode, uint32_t sv, int whole) {
+    volatile uint32_t hold = 0;
+    list_t p = {0}, c = {0}, tr = {0};
+    ev(&p, T_WAIT, &hold, 0, 1); work(&p, 10); ev(&p, T_SIGNAL, e, smode, sv); end(&p);
+    if (!whole) work(&c, 50);
+    ev(&c, T_WAIT, e, wmode, value); work(&c, 51); end(&c);
+    ev(&tr, T_SIGNAL, &hold, 0, 1); end(&tr);
+    qs_submit(&sc, mk_sub(1, &p, NULL, 0, 0)); qs_poll(&sc);   // producer parks at hold with the lower fence
+    uint64_t pfence = g_fence;
+    uint64_t parks = sc.n_park;
+    qs_submit(&sc, mk_sub(5, &c, whole ? e : NULL, wmode, value)); qs_poll(&sc);
+    int parked = sc.n_park > parks;
+    g_land_word = e; g_land_fence = pfence; g_land_hit = 0; g_on_sig = land_on_sig;
+    qs_submit(&sc, mk_sub(9, &tr, NULL, 0, 0)); qs_poll(&sc);   // releases producer -> signals pfence -> lands before consumer is polled
+    g_on_sig = NULL; g_land_word = NULL;
+    CHECK(g_land_hit && g_done <= sc.sig && !qs_parked(&sc), "producer landed on its own timeline signal (hit %d, done %llu, sig %llu)",
+          g_land_hit, (unsigned long long)g_done, (unsigned long long)sc.sig);
+    land();
+    return parked;
+}
+static int gw_cpu_of(const volatile uint32_t *w) { qs_gw *g = qs_gw_find(&sc, w, 0); return g ? g->cpu : 0; }
+static void test_gate_landed(void) {
+    static const struct { uint32_t wmode, smode, step, overshoot; int whole; const char *what; } k[] = {
+        {0, 0, 1, 0, 0, "EQUAL on a WRITE, cut"},
+        {0, 0, 1, 0, 1, "EQUAL on a WRITE, parked whole"},
+        {1, 1, 1, 0, 0, "GEQUAL_WRAP on an ADD, cut"},
+        {1, 1, 2, 1, 1, "GEQUAL_WRAP on an ADD (overshoot), parked whole"},
+    };
+    for (unsigned t = 0; t < sizeof k / sizeof k[0]; t++) {
+        reset(); g_fence = 0; sc.gate = t_gate; g_ngates = 0; g_gate_ok = 1;
+        volatile uint32_t e = 0;
+        int parks = 0;
+        for (uint32_t r = 1; r <= 4; r++) {
+            uint32_t target = r * k[t].step - k[t].overshoot;
+            uint32_t sv = k[t].smode == 1 ? k[t].step : r * k[t].step;
+            parks += landed_round(&e, k[t].wmode, target, k[t].smode, sv, k[t].whole);
+        }
+        CHECK(parks == 4 && !g_ngates && !sc.n_gate && sc.n_release == 8 && !qs_gw_cpu(&sc, &e) && gw_cpu_of(&e) <= 0,
+              "%s: a landed GPU signal is not learned as a CPU event (parks %d, gates %d, releases %llu, count %d)", k[t].what, parks, g_ngates,
+              (unsigned long long)sc.n_release, gw_cpu_of(&e));
+        CHECK(e == 4 * k[t].step, "%s: the word holds the producer's last value (%u)", k[t].what, e);
+    }
+    // A CPU event whose word the replay resets (WRITE 0, landed) and the CPU then sets: learned after QS_GATE_LEARN releases, its next wait a gate
+    reset(); g_fence = 0; sc.gate = t_gate; g_ngates = 0; g_gate_ok = 1;
+    volatile uint32_t c = 0;
+    list_t rs = {0}; ev(&rs, T_SIGNAL, &c, 0, 0); end(&rs);
+    list_t cw = {0}; work(&cw, 60); ev(&cw, T_WAIT, &c, 0, 1); work(&cw, 61); end(&cw);
+    for (int r = 0; r < QS_GATE_LEARN; r++) {
+        c = 1; submit1(1, &rs); land(); c = 0;   // the replay's reset lands
+        submit1(5, &cw);
+        CHECK(qs_parked(&sc), "round %d: parked at the CPU's event", r);
+        c = 1; qs_poll(&sc);                        // the CPU's signal
+        CHECK(!qs_parked(&sc), "round %d: released by the CPU's signal", r);
+    }
+    CHECK(qs_gw_cpu(&sc, &c), "a word the replay reset and the CPU set is a CPU event (count %d)", gw_cpu_of(&c));
+    c = 1; submit1(1, &rs); land(); c = 0;
+    uint64_t parks = sc.n_park; submit1(5, &cw);
+    CHECK(g_ngates == 1 && sc.n_gate == 1 && sc.n_park == parks && !qs_parked(&sc), "its next wait is a gate (gates %d, parks %llu)", g_ngates, (unsigned long long)(sc.n_park - parks));
+    // A GEQUAL_WRAP wait where a landed GPU signal left an older value and the CPU bumps past it: learned as a CPU event
+    reset(); g_fence = 0; sc.gate = t_gate; g_ngates = 0; g_gate_ok = 1;
+    volatile uint32_t gw = 0;
+    for (uint32_t r = 1; r <= QS_GATE_LEARN; r++) {
+        list_t gp = {0}, gc = {0};
+        ev(&gp, T_SIGNAL, &gw, 0, r * 2 - 1); end(&gp);
+        ev(&gc, T_WAIT, &gw, 1, r * 2); work(&gc, 65); end(&gc);
+        submit1(1, &gp); gw = r * 2 - 1; land();
+        submit1(5, &gc);
+        CHECK(qs_parked(&sc), "gequal round %u: parked above landed GPU value", r);
+        gw = r * 2; qs_poll(&sc);
+        CHECK(!qs_parked(&sc), "gequal round %u: released by CPU bump", r);
+    }
+    CHECK(qs_gw_cpu(&sc, &gw), "GEQUAL_WRAP CPU bump past landed GPU value is learned (count %d)", gw_cpu_of(&gw));
+    // A landed GPU release between two by memory breaks the run: release by the CPU, by a landed GPU signal, by the CPU again: not learned
+    reset(); g_fence = 0; sc.gate = t_gate; g_ngates = 0; g_gate_ok = 1;
+    volatile uint32_t m = 0;
+    list_t m1 = {0}, m3 = {0};
+    ev(&m1, T_WAIT, &m, 0, 1); work(&m1, 80); end(&m1);
+    ev(&m3, T_WAIT, &m, 0, 3); work(&m3, 82); end(&m3);
+    submit1(5, &m1); m = 1; qs_poll(&sc);
+    CHECK(gw_cpu_of(&m) == 1, "one release by memory (%d)", gw_cpu_of(&m));
+    landed_round(&m, 0, 2, 0, 2, 0);
+    CHECK(gw_cpu_of(&m) == 0, "a landed GPU signal sets the run back (%d)", gw_cpu_of(&m));
+    submit1(5, &m3); m = 3; qs_poll(&sc);
+    CHECK(gw_cpu_of(&m) == 1 && !qs_gw_cpu(&sc, &m) && !g_ngates, "one release by memory after it: not a CPU event (%d)", gw_cpu_of(&m));
+    // DM_VK_EVENT_GATE=0 (no gate callback): a CPU word is learned but parks; a landed GPU word is not learned
+    reset(); g_fence = 0; g_ngates = 0;
+    volatile uint32_t ng = 0, gg = 0;
+    list_t nw = {0}; ev(&nw, T_WAIT, &ng, 0, 1); work(&nw, 90); end(&nw);
+    for (int r = 0; r < QS_GATE_LEARN; r++) { ng = 0; submit1(5, &nw); ng = 1; qs_poll(&sc); }
+    ng = 0; parks = sc.n_park; submit1(5, &nw);
+    CHECK(qs_gw_cpu(&sc, &ng) && qs_parked(&sc) && sc.n_park == parks + 1 && !sc.n_gate, "no gate callback: a learned word parks");
+    ng = 1; qs_poll(&sc);
+    for (uint32_t r = 1; r <= 3; r++) landed_round(&gg, 0, r, 0, r, r & 1);
+    CHECK(!qs_gw_cpu(&sc, &gg) && !sc.n_gate, "no gate callback: a landed GPU word is not learned (%d)", gw_cpu_of(&gg));
+    reset();
+}
+
 // Many words in flight (more than the 256 the table held before): every one is seen by a wait, none falls back to memory
 static void test_many_words(void) {
     reset(); g_fence = 0;
@@ -387,7 +508,7 @@ static void test_pass_sources(void) {
     reset();
 }
 int main(void) {
-    test_many_words(); test_pred(); test_wait_event(); test_whole(); test_queued_values(); test_backlog(); test_nested(); test_wait_sync(); test_valves(); test_pingpong(); test_gate(); test_pass_sources();
+    test_many_words(); test_pred(); test_wait_event(); test_whole(); test_queued_values(); test_backlog(); test_nested(); test_wait_sync(); test_valves(); test_pingpong(); test_gate(); test_gate_landed(); test_pass_sources();
     if (g_fail) { printf("t_android_qsched: %d FAILED\n", g_fail); return 1; }
     printf("PASS: GPU waits across NVN queues (vka_qsched.h): parks, producers, predicates, syncs, signals, valves, gates\n");
     return 0;
