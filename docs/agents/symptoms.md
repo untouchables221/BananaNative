@@ -293,6 +293,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - A memory allocation failure can replace a live tracking array with a null pointer or leave a segment reference without an owner. → [A failed placement table allocation loses live entries](../reference/memory.md#a-failed-placement-table-allocation-loses-live-entries)
 - A frame stalls while placing a pool even when the copy time is short. → [Repeated placements and give-back waits](../reference/memory.md#repeated-placements-and-give-back-waits)
 - Repeated lookups outside placed segments take the segment lock and aligned pool requests repeatedly scan every pool. → [Repeated misses on unmapped Vulkan addresses](../reference/memory.md#repeated-misses-on-unmapped-vulkan-addresses)
+- steady-state process anonymous memory (`other anon` in `[mem] rss:`) stays elevated by 126 to 402 MiB on Turnip across prewarmed Switch 2 titles even after all pipelines for the current scene have been created, and thousands of `VkShaderModule` handles remain live for the entire run. → [Shader modules kept alive for the whole process (Android)](../reference/memory.md#shader-modules-kept-alive-for-the-whole-process-android)
 
 ## Threads
 
