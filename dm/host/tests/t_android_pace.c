@@ -72,6 +72,15 @@ int main(void) {
         CHECK(vkpace_span_pct(-1, keep, on, 1, 0) == 100, "the ADPF floor, switch %d: the span", keep);
     }
 
+    // thermal relief GPU clock floor cap (vkpace_thermal_cap): explicit DM_VK_GPU_FLOOR_THERMAL_CAP wins (clamped 0..100); unset, 75 % by default,
+    // dropping to 50 % only at >= 30 ms period when GPU busy p90 is below 0.60 * min(per, 33.4) ms (with 0.75 * ref hysteresis)
+    CHECK(vkpace_thermal_cap(0, 33.3, 1, 10.0, 0) == 0 && vkpace_thermal_cap(50, 16.7, 0, 0.0, 0) == 50 && vkpace_thermal_cap(150, 33.3, 1, 10.0, 0) == 100, "explicit thermal cap clamped");
+    CHECK(vkpace_thermal_cap(-1, 16.7, 1, 8.0, 0) == 75 && vkpace_thermal_cap(-1, 16.7, 1, 8.0, 1) == 75, "60 fps stays at 75 %%");
+    CHECK(vkpace_thermal_cap(-1, 33.3, 0, 10.0, 0) == 75 && vkpace_thermal_cap(-1, 33.3, 1, NAN, 0) == 75, "missing or NaN GPU p90 stays at 75 %%");
+    CHECK(vkpace_thermal_cap(-1, 33.3, 1, 16.5, 0) == 50 && vkpace_thermal_cap(-1, 33.3, 1, 21.3, 1) == 50, "30 fps with GPU slack enters and holds 50 %%");
+    CHECK(vkpace_thermal_cap(-1, 33.3, 1, 22.0, 0) == 75 && vkpace_thermal_cap(-1, 33.3, 1, 26.0, 1) == 75, "30 fps GPU-heavy stays or returns to 75 %%");
+    CHECK(vkpace_thermal_cap(-1, 50.0, 1, 25.0, 0) == 75 && vkpace_thermal_cap(-1, 50.0, 1, 26.0, 1) == 75, "20 fps clamps ref to 33.4 ms so GPU-heavy stays at 75 %%");
+
     if (fails) { printf("t_android_pace: %d failed\n", fails); return 1; }
     printf("t_android_pace: ok\n");
     return 0;

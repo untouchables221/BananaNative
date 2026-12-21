@@ -1269,6 +1269,19 @@ void vka_floor_span(uint64_t frame, uint64_t ns) {           // the completion t
 uint64_t vka_floor_span_of(uint64_t frame) { unsigned k = frame % FSPAN; return atomic_load(&g_fspan_f[k]) == frame ? atomic_load(&g_fspan[k]) : 0; }   // 0 = not in (vka_perf.c DM_VK_ADPF_SPAN)
 static int cmp_u64(const void *a, const void *b) { uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return x < y ? -1 : x > y; }
 double mtl_gpu_ms(uint64_t f);   // vka_exec.c: the GPU time of a frame's submissions (0 or less while not in yet)
+static int recent_gpu_p90(uint64_t f, double *out) {
+    double gv[30]; int ng = 0;
+    for (uint64_t g = f > 3 ? f - 3 : 0; g > 0 && g + 34 > f && ng < 30; g--) {
+        double gm = mtl_gpu_ms(g);
+        if (gm > 0.0) gv[ng++] = gm;
+    }
+    if (ng < 15) return 0;
+    for (int i = 0; i < ng - 1; i++)
+        for (int j = i + 1; j < ng; j++)
+            if (gv[j] < gv[i]) { double t = gv[i]; gv[i] = gv[j]; gv[j] = t; }
+    *out = gv[ng * 9 / 10];
+    return 1;
+}
 static int g_kg_host;   // KGSL host DCVS: only "highest" (1) or default governor (0)
 static int floor_auto(int top, uint64_t f, double period_override_ms) {
     static int cur = -1; static uint64_t last_f, changed_f;
@@ -1276,11 +1289,9 @@ static int floor_auto(int top, uint64_t f, double period_override_ms) {
     if (f == last_f) return cur;
     last_f = f;
     uint64_t v[30]; int n = 0;
-    double gv[30]; int ng = 0;
     for (uint64_t g = f > 3 ? f - 3 : 0; g > 0 && g + 34 > f && n < 30; g--) {
         unsigned k = g % FSPAN;
         if (atomic_load(&g_fspan_f[k]) == g && atomic_load(&g_fspan[k])) v[n++] = atomic_load(&g_fspan[k]);
-        if (ng < 30) { double gm = mtl_gpu_ms(g); if (gm > 0.0) gv[ng++] = gm; }
     }
     if (n < 20) return cur;
     qsort(v, n, sizeof *v, cmp_u64);
@@ -1292,14 +1303,8 @@ static int floor_auto(int top, uint64_t f, double period_override_ms) {
     double hi = VKA_ENVF("DM_VK_GPU_FLOOR_HI", host_bin ? 1.0 : 2.0), lo = VKA_ENVF("DM_VK_GPU_FLOOR_LO", 5.0);   // ms below the period: raise above per - hi, lower below per - lo
     // A span above per - hi is not the GPU's doing when the level's own GPU time is far below it: the span then waits on the game's submission or on the presenter,
     // and raising the floor only heats the phone. Take the GPU time as the p90 the controller aims at when the two are that far apart
-    double p90 = span_p90;
-    if (ng >= 15) {
-        for (int i = 0; i < ng - 1; i++)
-            for (int j = i + 1; j < ng; j++)
-                if (gv[j] < gv[i]) { double t = gv[i]; gv[i] = gv[j]; gv[j] = t; }
-        double gpu_p90 = gv[ng * 9 / 10];
-        if (span_p90 > per - hi && gpu_p90 < per * 0.72 && (span_p90 - gpu_p90) > per * 0.45) p90 = gpu_p90;
-    }
+    double p90 = span_p90, gpu_p90 = 0.0;
+    if (recent_gpu_p90(f, &gpu_p90) && span_p90 > per - hi && gpu_p90 < per * 0.72 && (span_p90 - gpu_p90) > per * 0.45) p90 = gpu_p90;
     int was = cur;
     g_p90_sum += p90; g_p90_n++;
     // A step down that has to be taken back within 300 frames is not tried again for a while (300 frames, doubling up to 4,800 each time it fails again): on the Adreno
@@ -1544,9 +1549,11 @@ void vka_gpu_floor(void) {
     uint64_t f = vka_frame();
     float hr = 0.0f;
     int th = vka_thermal_cached(&hr);   // cached for a second (vka_perf.c), so this per-frame call does not reach the thermal service
-    static int was_trelief;
-    // Android's LIGHT status (or a headroom near 0.8) while the floor is on: cap it at 75 % and aim it at the period the game presents at now rather than its
-    // shortest one (vka_period_cur_ns_get). A phone in that state is held back by its own heat, and holding the GPU at the top clock only adds to it
+    static int was_trelief, low_cap, cached_cap = 75, last_tcap = -1;
+    static uint64_t cap_f;
+    // Android's LIGHT status (or a headroom near 0.8) while the floor is on: cap it (75 % by default, or 50 % at >= 30 ms when GPU busy p90 leaves ample
+    // headroom; overridable with DM_VK_GPU_FLOOR_THERMAL_CAP) and aim floor_auto at the period the game presents at now rather than its shortest one
+    // (vka_period_cur_ns_get). A phone in that state is held back by its own heat, and holding the GPU at the top clock only adds to it
     int trelief = VKA_ENV("DM_VK_GPU_FLOOR_THERMAL", 1) && s > 0 &&
                   (was_trelief ? (th >= 1 || (hr == hr && hr >= 0.72f))
                                : (th >= 1 || (hr == hr && hr >= 0.80f)));
@@ -1556,9 +1563,22 @@ void vka_gpu_floor(void) {
         double cur_per_ms = (emp >= 4.0 && emp <= 200.0) ? emp
                           : (cur_ns >= 4000000 && cur_ns <= 200000000) ? cur_ns / 1e6
                           : vka_floor_period_ns() / 1e6;
-        int tcap = s > 75 ? 75 : s;
-        if (!was_trelief) {
+        int cap_env = VKA_ENV("DM_VK_GPU_FLOOR_THERMAL_CAP", -1);
+        if (cap_env >= 0) {
+            cached_cap = vkpace_thermal_cap(cap_env, cur_per_ms, 0, 0.0, 0);
+            low_cap = 0;
+            cap_f = 0;
+        } else if (!was_trelief || !cap_f || f != cap_f) {
+            cap_f = f;
+            double gp90 = 0.0;
+            int has_gp90 = cur_per_ms >= 30.0 && recent_gpu_p90(f, &gp90);
+            cached_cap = vkpace_thermal_cap(-1, cur_per_ms, has_gp90, gp90, low_cap);
+            low_cap = cached_cap <= 50;
+        }
+        int tcap = s > cached_cap ? cached_cap : s;
+        if (!was_trelief || tcap != last_tcap) {
             was_trelief = 1;
+            last_tcap = tcap;
             VLOG("GPU clock floor: thermal relief on (thermal=%d headroom=%.2f cap=%d%% period=%.1f ms auto=%d)", th, (double)hr, tcap, cur_per_ms, mode);
         }
         // with the automatic floor off (DM_VK_GPU_FLOOR_AUTO=0) only the cap applies: the level the user set is left alone, as it is when the phone is cool.
@@ -1567,6 +1587,9 @@ void vka_gpu_floor(void) {
     } else {
         if (was_trelief) {
             was_trelief = 0;
+            low_cap = 0;
+            last_tcap = -1;
+            cap_f = 0;
             VLOG("GPU clock floor: thermal relief off (thermal=%d headroom=%.2f)", th, (double)hr);
         }
         if (mode == 1) s = floor_auto(s, f, 0.0);

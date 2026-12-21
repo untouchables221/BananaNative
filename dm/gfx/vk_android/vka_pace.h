@@ -87,4 +87,16 @@ static inline int vkpace_span_pct(int set, int any_floor, int floor_on, int floo
 // (floor_host: "highest" only, so any floor there is the highest clock the system allows) unless Keep GPU clock up is on (any_floor: DM_VK_ADPF_SPAN_ANY=1). With
 // vkpace_span_pct that switch is the floor there and the span reports where the floor is on already
 static inline int vkpace_floor_def(int floor_host, int any_floor) { return floor_host && !any_floor ? 0 : 100; }
+// The GPU clock floor cap under thermal relief (vka_dev.c vka_gpu_floor): DM_VK_GPU_FLOOR_THERMAL_CAP (>= 0, clamped to 0..100) wins when set.
+// Unset (< 0): 75 % by default, and 50 % when presenting at >= 30 ms (30 fps or slower) with measured GPU busy p90 well below a 30 fps frame
+// (ref = min(cur_per_ms, 33.4 ms): enters 50 % below 0.60 * ref, stays until above 0.75 * ref). Clamping ref to 33.4 ms keeps a GPU-heavy game
+// that fell to 20 fps (50 ms) from stepping down further; 60 fps games and runs without GPU timing stay at 75 %.
+static inline int vkpace_thermal_cap(int cap_env, double cur_per_ms, int has_gpu_p90, double gpu_p90_ms, int was_low) {
+    if (cap_env >= 0) return cap_env > 100 ? 100 : cap_env;
+    if (cur_per_ms >= 30.0 && has_gpu_p90 && gpu_p90_ms > 0.0) {
+        double ref = cur_per_ms > 33.4 ? 33.4 : cur_per_ms;
+        if (was_low ? (gpu_p90_ms <= ref * 0.75) : (gpu_p90_ms < ref * 0.60)) return 50;
+    }
+    return 75;
+}
 #endif
