@@ -305,6 +305,38 @@ static void prep_cache_stress(void) {
     for (int i = 0; i < STRESS_POOLS; i++) nvn_dirty_remove_range(mine + (size_t)i * 3 * pg);
     munmap(churn, STRESS_CHURN * pg); munmap(mine, 3 * STRESS_POOLS * pg);
 }
+// Removal precedence when two live registrations share a starting address: nvn_dirty_remove_range must always retire the lowest live slot
+// (whether the earlier registration is in g_big_slots and the later in a VA bucket, or the later registration landed in a newer bucket chunk).
+static void remove_precedence(void) {
+    size_t pg = (size_t)getpagesize();
+    size_t big_sz = 64u << 20;
+    uint8_t *big = mmap(NULL, big_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (big == MAP_FAILED) { perror("mmap"); exit(2); }
+    nvn_dirty_add_range(big, big_sz);
+    nvn_dirty_add_range(big, pg);
+    nvn_dirty_remove_range(big);
+    EXPECT("big+small same start: earlier 64 MiB range retired", 0, nvn_dirty_tracked(big + big_sz - pg, pg));
+    EXPECT("big+small same start: later small range stays tracked", 1, nvn_dirty_tracked(big, pg));
+    nvn_dirty_remove_range(big);
+    EXPECT("big+small same start: second remove retires small range", 0, nvn_dirty_tracked(big, pg));
+    munmap(big, big_sz);
+
+    size_t map_sz = 4u << 20;
+    uint8_t *raw = mmap(NULL, map_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (raw == MAP_FAILED) { perror("mmap"); exit(2); }
+    uint8_t *base = (uint8_t *)(((uintptr_t)raw + (2u << 20) - 1) & ~((uintptr_t)(2u << 20) - 1));
+    nvn_dirty_add_range(base, 2 * pg);
+    for (int k = 0; k < 14; k++) nvn_dirty_add_range(base + (size_t)(2 + k) * pg, pg);
+    nvn_dirty_add_range(base, pg);
+    nvn_dirty_remove_range(base);
+    EXPECT("bucket-chunk overflow same start: earlier range retired", 0, nvn_dirty_tracked(base + pg, pg));
+    EXPECT("bucket-chunk overflow same start: later range stays tracked", 1, nvn_dirty_tracked(base, pg));
+    nvn_dirty_remove_range(base);
+    for (int k = 0; k < 14; k++) nvn_dirty_remove_range(base + (size_t)(2 + k) * pg);
+    EXPECT("bucket-chunk overflow same start: all cleaned up", 0, nvn_dirty_tracked(base, pg));
+    munmap(raw, map_sz);
+}
+
 // Blocks: a span cached page by page is widened to its block once blocks start, reaching a neighbour in the same block that the cached window ends at. Last: blocks stay on
 static void prep_cache_blocks(void) {
     size_t pg = (size_t)getpagesize(), blkb = 65536, n = 2 * blkb / pg;
@@ -464,6 +496,7 @@ int main(void) {
     prep_cache_gaps();
     prep_cache_slot_reuse();
     prep_cache_stress();
+    remove_precedence();
     prep_cache_blocks();
     return g_fail != 0;
 }

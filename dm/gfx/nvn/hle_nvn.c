@@ -1726,11 +1726,29 @@ static inline __attribute__((always_inline)) int nvn_piece_record(const void *li
 // memory may be given out again at once). It takes no command memory
 NVN(nvnCommandBufferCallCommands, void, NVNcommandBuffer *c, int n, const NVNcommandHandle *h) {
     cmd_t *o = CB(c);
-    if (!o->recording) { LOG("[RED] CallCommands outside a recording"); return; }
+    if (__builtin_expect(!o->recording, 0)) { LOG("[RED] CallCommands outside a recording"); return; }
+    if (n <= 0) return;
+    ctl_chunk_close(o);
     for (int i = 0; i < n; i++) {
-        if (!ctl_handle_ok(h[i])) continue;
-        ctl_chunk_close(o);
-        ctl_iter it = { (const uint8_t *)(uintptr_t)h[i], 0 }; uint64_t v;
+        NVNcommandHandle hi = h[i];
+        if (__builtin_expect(!hi || (hi & 7) || hi >= CTL_ADDR_LIMIT, 0)) { ctl_handle_ok(hi); continue; }
+        uint64_t v0; memcpy(&v0, (const uint8_t *)(uintptr_t)hi, 8);
+        if (__builtin_expect((v0 & CTL_LAST) && ctl_kind(v0) == CTL_CHUNK, 1)) {
+            uint64_t e = v0 & ~CTL_LAST;
+            if (ctl_len(e)) {
+                if (__builtin_expect(o->ctl_q[0] && !o->ctl_q[1] && o->ctl_mem && o->ctl_size - o->ctl_used >= 16, 1)) {
+                    uint8_t *dst = o->ctl_mem + o->ctl_used;
+                    memcpy(dst, &o->ctl_q[0], 8);
+                    o->ctl_used += 8;
+                    if (!o->ctl_list) o->ctl_list = dst;
+                    o->ctl_q[0] = e;
+                } else {
+                    ctl_push(o, e); ctl_flush(o);
+                }
+            }
+            continue;
+        }
+        ctl_iter it = { (const uint8_t *)(uintptr_t)hi, 0 }; uint64_t v;
         while (ctl_next(&it, &v)) if (ctl_len(v)) { ctl_push(o, v); ctl_flush(o); }
     }
 }
@@ -3675,8 +3693,39 @@ enum { NVRUN = 1024, VPT_LEAF = 512 };   // a page-table leaf covers 2 MB
 typedef struct { const uint8_t *phys; uint64_t gen; } vpte;
 struct vpool { const pool_t *pool; uint8_t *base; uint64_t len, size, top; int nrun; struct { uint64_t lo, hi; } run[NVRUN]; vpte **pt; };   // len: reserved; size: the pool's; top: highest mapped end so far (logged per 128 MB)
 static struct vpool **g_vp; static int g_nvp, g_cvp;   // the pools with a range of their own, under g_vp_mu
+static _Atomic int g_nvp_count;
 static pthread_mutex_t g_vp_mu = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint64_t g_vp_gen;   // bumped per mapping request and pool removal
+// Lock-free seqlock envelope of all active sparse virtual pool reservations [g_vp_env_lo, g_vp_env_hi).
+// Updated under g_vp_mu whenever g_vp changes; lets nvn_host_readable / nvn_sparse_alias / nvn_sparse_run
+// reject ordinary pool addresses with zero lock acquisition.
+static _Atomic uint64_t g_vp_env_seq;
+static _Atomic uint64_t g_vp_env_lo = UINT64_MAX, g_vp_env_hi;
+static void vpool_env_publish_locked(void) {
+    uint64_t lo = UINT64_MAX, hi = 0;
+    for (int i = 0; i < g_nvp; i++) {
+        uint64_t b = (uint64_t)(uintptr_t)g_vp[i]->base;
+        uint64_t span = g_vp[i]->size > g_vp[i]->len ? g_vp[i]->size : g_vp[i]->len;
+        uint64_t e = span <= UINT64_MAX - b ? b + span : UINT64_MAX;
+        if (b < lo) lo = b;
+        if (e > hi) hi = e;
+    }
+    uint64_t s = atomic_load_explicit(&g_vp_env_seq, memory_order_relaxed);
+    atomic_store_explicit(&g_vp_env_seq, s + 1, memory_order_relaxed);
+    atomic_thread_fence(memory_order_seq_cst);   // publish odd seq before mutating bounds on weakly ordered ARM64
+    atomic_store_explicit(&g_vp_env_lo, lo, memory_order_relaxed);
+    atomic_store_explicit(&g_vp_env_hi, hi, memory_order_relaxed);
+    atomic_store_explicit(&g_vp_env_seq, s + 2, memory_order_release);
+}
+static inline int vpool_outside_envelope(uint64_t lo, uint64_t hi) {
+    uint64_t s0 = atomic_load_explicit(&g_vp_env_seq, memory_order_acquire);
+    if (__builtin_expect(s0 & 1u, 0)) return 0;
+    uint64_t elo = atomic_load_explicit(&g_vp_env_lo, memory_order_relaxed);
+    uint64_t ehi = atomic_load_explicit(&g_vp_env_hi, memory_order_relaxed);
+    atomic_thread_fence(memory_order_acquire);
+    if (__builtin_expect(atomic_load_explicit(&g_vp_env_seq, memory_order_relaxed) != s0, 0)) return 0;
+    return hi <= elo || lo >= ehi;
+}
 static struct vpool *vpool_of(const pool_t *o) { return o->vp; }
 static uint8_t *vpool_reserve(pool_t *o) {   // → the reserved range, or NULL
     if (!(o->flags & 0x200)) return NULL;
@@ -3695,6 +3744,8 @@ static uint8_t *vpool_reserve(pool_t *o) {   // → the reserved range, or NULL
     if (g_nvp == g_cvp && !(g_vp = realloc(g_vp, (g_cvp = g_cvp ? 2 * g_cvp : 64) * sizeof *g_vp))) die("sparse pool table allocation failed");
     int at = g_nvp; while (at > 0 && g_vp[at - 1]->base > v->base) at--;   // (kept sorted by base: vpool_at's binary search)
     memmove(&g_vp[at + 1], &g_vp[at], (size_t)(g_nvp - at) * sizeof *g_vp); g_vp[at] = v; g_nvp++; o->vp = v;
+    vpool_env_publish_locked();
+    atomic_store_explicit(&g_nvp_count, g_nvp, memory_order_release);
     o->vmode = o->size > DM_GAME_APP_POOL ? 2 : 0;
     pthread_mutex_unlock(&g_vp_mu);
     if (o->vmode == 2) LOG("[nvn] virtual pool %p (%#llx bytes, flags %#x): sparse, own address range %p+%#llx, physical pages are remapped into it", (const void *)o, (unsigned long long)o->size, o->flags, a, (unsigned long long)len);
@@ -3706,6 +3757,8 @@ static void vpool_drop(pool_t *o) {   // caller holds g_vp_mu
     munmap(v->base, v->len);
     for (uint64_t l = 0; l < (v->size + (2u << 20) - 1) >> 21; l++) free(v->pt[l]);
     for (int i = 0; i < g_nvp; i++) if (g_vp[i] == v) { memmove(&g_vp[i], &g_vp[i + 1], (size_t)(g_nvp - 1 - i) * sizeof *g_vp); g_nvp--; break; }
+    vpool_env_publish_locked();
+    atomic_store_explicit(&g_nvp_count, g_nvp, memory_order_release);
     atomic_fetch_add(&g_vp_gen, 1);   // cached translations must not outlive a removed pool
     free(v->pt); free(v); o->vp = NULL;
 }
@@ -4339,6 +4392,10 @@ NVN(nvnCommandBufferMultiDrawArraysIndirectCount, void, NVNcommandBuffer *c, NVN
 }
 // Whether the host can read n bytes at a guest address: outside a sparse virtual pool always; inside one only where pages are mapped (nvn_mtl.m reads multi-draw counts there)
 int nvn_host_readable(uint64_t a, uint64_t n) {
+    if (!atomic_load_explicit(&g_nvp_count, memory_order_acquire)) return 1;
+    uint64_t hi = n <= UINT64_MAX - a ? a + n : UINT64_MAX;
+    if (n && vpool_outside_envelope(a, hi)) return 1;
+    if (!n && a < UINT64_MAX && vpool_outside_envelope(a, a + 1)) return 1;
     int ok = 1; pthread_mutex_lock(&g_vp_mu);
     for (int k = 0; k < g_nvp; k++) { struct vpool *v = g_vp[k]; if (a < (uint64_t)(uintptr_t)v->base || a >= (uint64_t)(uintptr_t)v->base + v->len) continue;
         uint64_t o = a - (uint64_t)(uintptr_t)v->base; ok = 0;
@@ -4349,7 +4406,8 @@ int nvn_host_readable(uint64_t a, uint64_t n) {
 // Sparse virtual addresses alias physical pools, so guest ranges alone cannot
 // prove copy independence.
 int nvn_sparse_alias(uint64_t lo, uint64_t hi) {
-    if (hi <= lo) return 0;
+    if (hi <= lo || !atomic_load_explicit(&g_nvp_count, memory_order_acquire)) return 0;
+    if (vpool_outside_envelope(lo, hi)) return 0;
     int r = 0; pthread_mutex_lock(&g_vp_mu);
     for (int k = 0; k < g_nvp && !r; k++) { const struct vpool *v = g_vp[k];
         uint64_t base = (uint64_t)(uintptr_t)v->base;
@@ -4373,10 +4431,12 @@ static struct vpool *vpool_at(const void *pool, uint64_t a) {   // caller holds 
     return hit;   // (a stale pool pointer: the live pool reserved at a, if any)
 }
 int nvn_sparse_pool(const void *pool) { return pool && ((const pool_t *)pool)->vp; }   // no lock: set at Initialize, cleared at the first mapping (an aliased pool) or Finalize; called per texture lookup
-uint64_t nvn_sparse_gen(void) { return atomic_load(&g_vp_gen); }
+uint64_t nvn_sparse_gen(void) { return atomic_load_explicit(&g_vp_gen, memory_order_acquire); }
 // Resolve one contiguous physical range for a Vulkan buffer binding. A hole or a different
 // physical run ends the binding, since one VkBuffer cannot span both.
 uint64_t nvn_sparse_run(uint64_t a, uint64_t n, uint64_t *physical) {
+    if (!atomic_load_explicit(&g_nvp_count, memory_order_acquire)) return 0;
+    if (a < UINT64_MAX && vpool_outside_envelope(a, a + 1)) return 0;
     pthread_mutex_lock(&g_vp_mu);
     struct vpool *v = vpool_at(NULL, a);
     uint64_t run = 0;
