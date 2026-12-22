@@ -290,7 +290,7 @@ void vka_tex_alias_stats(char *b, size_t n) {
     snprintf(b, n, "images not GPU-written: cleared %.0f MB (%d, %.0f MB would fit their storage), filled once %.0f MB (%d, %.0f MB fit), tracked %.0f MB (%d, %.0f MB fit); GPU-written %.0f MB",
              by[0][0] / 1e6, cnt[0], by[0][1] / 1e6, by[1][0] / 1e6, cnt[1], by[1][1] / 1e6, by[2][0] / 1e6, cnt[2], by[2][1] / 1e6, gw / 1e6);
 }
-static _Atomic uint32_t g_tgen, *g_tver, *g_sver;   // the recording thread's view memo: see unref_locked
+static _Atomic uint32_t g_tgen, g_treg_gen, *g_tver, *g_sver;   // the recording thread's view memo: see unref_locked; g_treg_gen: bumped on treg / non-storage unhold without flushing vmemo
 static _Thread_local uint64_t g_tex_fence;   // fence of the submission resolving descriptor views
 static void touch_fence_locked(vka_img *im) {
     uint64_t fence = vka_fence_last();
@@ -298,6 +298,8 @@ static void touch_fence_locked(vka_img *im) {
     if (im->last_fence < fence) im->last_fence = fence;
 }
 static _Atomic uint8_t *g_tisbuf;                   // per texture ID: registered as a buffer texture (vka_tex_id_is_buffer)
+static _Atomic int g_any_tbuf;                      // 1 once any buffer texture has been registered (O(1) fast-skip when 0)
+static int g_tex_memo = 1;                          // cached DM_VK_TEX_MEMO per submission (vka_tex_prepare)
 static uint64_t g_tex_writes;   // (under g_tmu) every write to g_smap and of a registered ID's serial (treg): the prune's one registry pass checks that only the evicted images' own entries went (vka_prunebatch.h)
 static smap_ent *map_get(uint64_t s) { return vksm_get(&g_smap, s); }
 static void map_put(uint64_t s, vka_img *im) { g_tex_writes++; vksm_put(&g_smap, s, im); }   // (no memory for a new key: the texture has no entry, so its next lookup makes its image again; the old image goes when its refs do)
@@ -322,10 +324,13 @@ static void img_destroy(void *arg) {
 }
 static inline void im_unhold_locked(vka_img *im) {
     if (!im) return;
-    if (im->holds > 0) im->holds--;
-    if (!im->holds && im->zold) {
-        vka_after(vka_fence_last() + 1, img_destroy, im->zold);
-        im->zold = NULL;
+    if (im->holds > 0 && --im->holds == 0) {
+        if (!(im->usage & VK_IMAGE_USAGE_STORAGE_BIT))
+            atomic_fetch_add_explicit(&g_treg_gen, 1, memory_order_release);
+        if (im->zold) {
+            vka_after(vka_fence_last() + 1, img_destroy, im->zold);
+            im->zold = NULL;
+        }
     }
 }
 #define VIEWS(im) (*(view_ent **)&(im)->views)
@@ -1343,6 +1348,7 @@ static int gw_read(uint64_t addr, uint64_t n, void *out, int placed) {
 }
 int vka_tex_gw_read(uint64_t addr, uint64_t n, void *out) { return gw_read(addr, n, out, 0); }
 int vka_tex_gw_read_placed(uint64_t addr, uint64_t n, void *out) { return gw_read(addr, n, out, 1); }
+int vka_tex_gw_any(void) { return g_gw_nivl != 0 || g_gw_ivl_full || (g_ngw != 0 && !VKA_ENV("DM_VK_RD_GWBOX", 1)); }
 // Storage the guest has not mapped (all or part of it): its content as zeros, in a copy (NULL: all mapped). A memory pool is placed memory only once the GPU gets an address
 // in it (vka_mem.c mtl_pool_need); before, placing mapped the whole pool read-write, and Mario Kart World 1.8.0 uploads a texture of a CPU_NO_ACCESS pool whose pages its
 // SDK has not mapped (SIGSEGV in the deswizzle at 0x4074003000, phone m22)
@@ -3526,13 +3532,16 @@ static void treg(int id, const tex_t *t, const view_t *v, int img) {
     if (!e) { pthread_mutex_unlock(&g_tmu); VRED_ONCE("cannot allocate texture registration %d", id); return; }
     e->t = *t; e->has_v = v != NULL; if (v) e->v = *v; e->img = (uint8_t)img; e->pgen = nvn_pool_live(t->pool, NULL, NULL);
     g_tex_writes++;   // (an ID's serial: the prune's one registry pass checks it, vka_prunebatch.h)
-    if (id >= TREG_GPU) { pthread_mutex_unlock(&g_tmu); return; }
+    if (id >= TREG_GPU) { atomic_fetch_add_explicit(&g_treg_gen, 1, memory_order_release); pthread_mutex_unlock(&g_tmu); return; }
     if (g_gpu_end <= id) g_gpu_end = id + 1;
     dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, 1 << 20, id);
     if (!g_tver) g_tver = calloc(1 << 20, sizeof *g_tver);
     if (g_tver) atomic_fetch_add_explicit(&g_tver[id], 1, memory_order_release);
     if (!g_tisbuf) g_tisbuf = calloc(1 << 20, 1);
-    if (g_tisbuf) atomic_store_explicit(&g_tisbuf[id], (v && v->set_target ? v->target : t->d.target) == NVN_TEXTURE_TARGET_BUFFER, memory_order_release);
+    uint8_t isb = (v && v->set_target ? v->target : t->d.target) == NVN_TEXTURE_TARGET_BUFFER;
+    if (isb) atomic_store_explicit(&g_any_tbuf, 1, memory_order_release);
+    if (g_tisbuf) atomic_store_explicit(&g_tisbuf[id], isb, memory_order_release);
+    atomic_fetch_add_explicit(&g_treg_gen, 1, memory_order_release);
     pthread_mutex_unlock(&g_tmu);
 }
 int vka_tex_id_is_buffer(int id) {
@@ -3543,6 +3552,7 @@ int vka_tex_id_is_buffer(int id) {
         pthread_mutex_unlock(&g_tmu);
         return isbuf;
     }
+    if (!atomic_load_explicit(&g_any_tbuf, memory_order_relaxed)) return 0;
     return id > 0 && id < (1 << 20) && g_tisbuf && atomic_load_explicit(&g_tisbuf[id], memory_order_acquire);
 }
 void mtl_reg_tex(int id, const tex_t *t, const view_t *v) { treg(id, t, v, 0); }
@@ -3900,14 +3910,21 @@ int vka_tex_id_ds_planes(int id) {
     return r;
 }
 typedef struct { int id; uint8_t dim; uint32_t ver, gen; vka_img *im; VkImageView v; uint64_t fence; int nearest; } vmemo;
-static vmemo g_vm[2048]; static struct { int id; uint32_t ver; VkSampler s; } g_sm[3][512];
-static inline vmemo *vm_slot(int id, uint8_t dim) { return &g_vm[((unsigned)id * 7u + dim) & 2047]; }
+static vmemo g_vm[8192]; static struct { int id; uint32_t ver; VkSampler s; } g_sm[3][1024];
+static inline vmemo *vm_slot(int id, uint8_t dim) { return &g_vm[((unsigned)id * 7u + dim) & 8191]; }
 static inline int vm_hit(const vmemo *m, int id, uint8_t dim) {
-    return m->id == id && m->dim == dim && g_tver && m->ver == atomic_load_explicit(&g_tver[id], memory_order_acquire) && m->gen == atomic_load_explicit(&g_tgen, memory_order_acquire) && !in_fb(m->im);
+    return m->id == id && m->dim == dim && g_tver && m->ver == atomic_load_explicit(&g_tver[id], memory_order_acquire) && m->gen == atomic_load_explicit(&g_tgen, memory_order_acquire) && (!g_nfb || !in_fb(m->im));
+}
+uint32_t vka_tex_gen_fast(void) { return atomic_load_explicit(&g_tgen, memory_order_acquire); }
+uint32_t vka_tex_reg_gen_fast(void) { return atomic_load_explicit(&g_treg_gen, memory_order_acquire); }
+uint64_t vka_tex_state_gen_fast(void) {
+    uint32_t g = atomic_load_explicit(&g_tgen, memory_order_acquire);
+    uint32_t r = atomic_load_explicit(&g_treg_gen, memory_order_acquire);
+    return ((uint64_t)g << 32) | r;
 }
 int vka_tex_id_in_pass_rec(int id, uint8_t dim) {
     if (!g_nfb || id <= 0) return 0;
-    if (id < (1 << 20) && VKA_ENV("DM_VK_TEX_MEMO", 1)) {
+    if (id < (1 << 20) && g_tex_memo) {
         const vmemo *m = vm_slot(id, dim);
         if (m->id == id && m->dim == dim && g_tver && m->ver == atomic_load_explicit(&g_tver[id], memory_order_acquire) && m->gen == atomic_load_explicit(&g_tgen, memory_order_acquire) && m->im)
             return in_fb(m->im) ? (m->im->f.kind >= 3 ? 2 : 1) : 0;
@@ -3917,7 +3934,7 @@ int vka_tex_id_in_pass_rec(int id, uint8_t dim) {
 // vka_tex_id_view for the recording thread (one thread at a time: the replay worker, or the submitting thread inline), with the memo; storage images take the full path
 static VkImageView view_rec(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout, int *nearest) {
     if (layout) *layout = VK_IMAGE_LAYOUT_GENERAL;
-    if (storage || id <= 0 || id >= (1 << 20) || !VKA_ENV("DM_VK_TEX_MEMO", 1)) return id_view(id, cb, dim, storage, NULL, VK_FORMAT_UNDEFINED, nearest);
+    if (storage || id <= 0 || id >= (1 << 20) || !g_tex_memo) return id_view(id, cb, dim, storage, NULL, VK_FORMAT_UNDEFINED, nearest);
     vmemo *m = vm_slot(id, dim);
     if (vm_hit(m, id, dim)) {
         if (g_tex_fence && m->fence == g_tex_fence) { *nearest = m->nearest; return m->v; }
@@ -3936,27 +3953,44 @@ static VkImageView view_rec(int id, VkCommandBuffer cb, uint8_t dim, int storage
     }
     uint32_t gen = atomic_load_explicit(&g_tgen, memory_order_acquire), ver = g_tver ? atomic_load_explicit(&g_tver[id], memory_order_acquire) : 0;
     vka_img *im = NULL; VkImageView v = id_view(id, cb, dim, 0, &im, VK_FORMAT_UNDEFINED, nearest);
-    if (v && im && g_tver && !in_fb(im)) *m = (vmemo){id, dim, ver, gen, im, v, g_tex_fence, *nearest};
+    if (v && im && g_tver && (!g_nfb || !in_fb(im))) *m = (vmemo){id, dim, ver, gen, im, v, g_tex_fence, *nearest};
     return v;
 }
 VkImageView vka_tex_id_view_rec(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout) {
     int nearest = 0; return view_rec(id, cb, dim, storage, layout, &nearest);
 }
 // the same read through sampler ID sid (0: not known), whose pinned level a view of the open pass's own target follows (fb_view_levels).
-// Such a view is never memoized (above), so the memo needs no sampler
+// Fast path checks vm_hit BEFORE touching _Thread_local t_view_sid (avoids dynamic TLS resolver calls per texture on memo hits).
 VkImageView vka_tex_id_view_samp_rec(int id, int sid, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout, int *nearest) {
+    if (!storage && id > 0 && id < (1 << 20) && g_tex_memo) {
+        vmemo *m = vm_slot(id, dim);
+        if (vm_hit(m, id, dim)) {
+            if (layout) *layout = VK_IMAGE_LAYOUT_GENERAL;
+            if (g_tex_fence && m->fence == g_tex_fence) { *nearest = m->nearest; return m->v; }
+            pthread_mutex_lock(&g_tmu);
+            if (vm_hit(m, id, dim)) {
+                m->im->last_frame = vka_frame();
+                uint64_t fence = g_tex_fence ? g_tex_fence : vka_fence_last() + 1;
+                if (m->im->last_fence < fence) m->im->last_fence = fence;
+                m->fence = fence;
+                pthread_mutex_unlock(&g_tmu);
+                *nearest = m->nearest; return m->v;
+            }
+            pthread_mutex_unlock(&g_tmu);
+        }
+    }
     t_view_sid = sid; VkImageView v = view_rec(id, cb, dim, storage, layout, nearest); t_view_sid = 0;
     return v;
 }
 int vka_tex_id_pending_rec(int id, uint8_t dim) {   // 0 at once when the memo holds the ID (its image was made)
-    if (id > 0 && id < (1 << 20) && VKA_ENV("DM_VK_TEX_MEMO", 1) && vm_hit(vm_slot(id, dim), id, dim)) return 0;
+    if (id > 0 && id < (1 << 20) && g_tex_memo && vm_hit(vm_slot(id, dim), id, dim)) return 0;
     return vka_tex_id_pending(id);
 }
 static VkSampler samp_id(int id, int variant);
 VkSampler vka_samp_id_rec(int id, int variant) {
-    if (id <= 0 || id >= 4096 * 4 || !g_sver || !VKA_ENV("DM_VK_TEX_MEMO", 1)) return samp_id(id, variant);
+    if (id <= 0 || id >= 4096 * 4 || !g_sver || !g_tex_memo) return samp_id(id, variant);
     uint32_t ver = atomic_load_explicit(&g_sver[id], memory_order_acquire);
-    typeof(g_sm[0][0]) *m = &g_sm[variant][id & 511];
+    typeof(g_sm[0][0]) *m = &g_sm[variant][id & 1023];
     if (m->id == id && m->ver == ver && m->s) return m->s;
     VkSampler sp = samp_id(id, variant);
     m->id = id; m->ver = ver; m->s = sp;
@@ -4005,10 +4039,10 @@ int vka_tex_id_class(int id) {
 }
 // vka_tex_id_class for the recording thread: a memo by ID, valid while the ID was not registered again (its version: the class is its registration's format); the draws ask it for each texture they bind (vka_draw.c tex_masks, img_retype)
 int vka_tex_id_class_rec(int id) {
-    static struct { int id; uint32_t ver; int cls; } m[2048];
+    static struct { int id; uint32_t ver; int cls; } m[4096];
     if (id <= 0 || id >= (1 << 20) || !g_tver) return vka_tex_id_class(id);
     uint32_t ver = atomic_load_explicit(&g_tver[id], memory_order_acquire);
-    typeof(m[0]) *e = &m[(unsigned)id & 2047];
+    typeof(m[0]) *e = &m[(unsigned)id & 4095];
     if (e->id == id && e->ver == ver) return e->cls;
     int c = vka_tex_id_class(id);
     e->id = id; e->ver = ver; e->cls = c;
@@ -4267,6 +4301,7 @@ VkSampler vka_samp_pool_zero(void) {
 
 void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {
     g_tex_fence = fence;
+    g_tex_memo = VKA_ENV("DM_VK_TEX_MEMO", 1) != 0;
     bindless_init();
     nvn_pool_use(1);   // the re-uploads below read guest storage: no pool is finalized (and unmapped) under them. Taken before g_tmu, as write_tex does
     pthread_mutex_lock(&g_tmu);

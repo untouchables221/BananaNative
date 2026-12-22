@@ -150,6 +150,7 @@ static void held_log(const char *what, unsigned k, uint64_t n) {   // a slot fra
     VLOG("fg ui: %s slot %u still read by frame generation: no copy this frame (%llu so far; the present runs behind the game)", what, k, (unsigned long long)n);
 }
 // The recording thread: each draw (vka_draw.c), each texture binding of a fragment shader (vka_draw.c stage_writes), each pass end (vka_draw.c vka_rp_end)
+int vka_fgui_is_on(void) { return keys()->on; }
 void vka_fgui_draw(uint64_t fkey, vka_img *c0) {
     const fgui_keys *K = keys(); if (!K->on || K->ndsr || !fkey) return;
     if (fkey == K->kpre) { g_pass_pre = 1; g_pass_c0 = c0; g_pass_fmt = c0 ? vka_rp_att_fmt(c0, &g_pass_tex) : VK_FORMAT_UNDEFINED; }

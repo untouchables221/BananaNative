@@ -2213,12 +2213,29 @@ static inline VkPipeline gval_use(gval *g) {
 }
 VkPipeline vka_gfx_pipeline_wait(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, int wait_why) {
     static gkey_full fk, last; static gval *last_g;
+    enum { REC_PSO_N = 128 };
+    static struct { uint8_t key[offsetof(gkey_full, k.va)]; gval *g; } rec_pso[REC_PSO_N];
     prep_wait();   // (the boot hold: one atomic load when it is not running)
     // With vertex input dynamic state the key's static vertex input (va, vb: two thirds of it) stays zero: only what comes before it is hashed and compared with the
-    // previous draw's key (draws in a row often share their pipeline). The entry's pipeline is read at each draw: the optimized one replaces a linked one in place
+    // direct-mapped recording cache (zero lock, zero FNV-1a). The entry's pipeline is read at each draw: the optimized one replaces a linked one in place
     size_t len = k->vin_static ? sizeof fk : offsetof(gkey_full, k.va);
     memset(&fk, 0, len);   // (the rest stays zero: vin_static is the device's, the same for every key)
     memcpy(fk.sh, sh, sizeof fk.sh); fk.layout = lay->layout; memcpy(&fk.k, k, len - offsetof(gkey_full, k));
+    if (!k->vin_static) {
+        uint64_t rh = ((uintptr_t)sh[0] * 0x9E3779B97F4A7C15ull) ^ ((uintptr_t)sh[1] * 0xC2B2AE3D27D4EB4Full)
+                    ^ ((uintptr_t)sh[7] * 0x517CC1B727220A95ull) ^ ((uint64_t)lay->layout * 0x94D049BB133111EBull)
+                    ^ ((uint64_t)k->cfmt[0] << 16) ^ ((uint64_t)k->dfmt << 24) ^ ((uint64_t)k->fs_variant << 8) ^ k->topo;
+        typeof(rec_pso[0]) *re = &rec_pso[((rh >> 24) ^ (rh >> 7) ^ rh) & (REC_PSO_N - 1)];
+        gval *rg = re->g;
+        if (rg && !__atomic_load_n(&rg->evicted, __ATOMIC_ACQUIRE) && !memcmp(&fk, re->key, len) &&
+            !(__atomic_load_n(&rg->busy, __ATOMIC_ACQUIRE) &&
+              (gfx_must_wait(wait_why) || (wait_why && !__atomic_load_n(&rg->waited, __ATOMIC_ACQUIRE)))))
+            return gval_use(rg);
+        int made;
+        gval *g = gfx_obtain(&fk, fnv(&fk, len, 1469598103934665603ull), len, sh, lay, k, 0, wait_why, &made);
+        if (g) { memcpy(re->key, &fk, len); re->g = g; }
+        return gval_use(g);
+    }
     if (last_g && !__atomic_load_n(&last_g->evicted, __ATOMIC_ACQUIRE) && !memcmp(&fk, &last, len) &&
         !(__atomic_load_n(&last_g->busy, __ATOMIC_ACQUIRE) &&
           (gfx_must_wait(wait_why) || (wait_why && !__atomic_load_n(&last_g->waited, __ATOMIC_ACQUIRE)))))

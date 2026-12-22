@@ -149,10 +149,14 @@ VkBufferView vka_tbuf_view(int id, int writes, int want, uint64_t shader, int st
 // ---------- Images of buffer textures ----------
 typedef struct { uint64_t addr, bytes, last, copied_frame; uint32_t elems, w, h; int format, is2d, laid, dirty; VkImage img; VkDeviceMemory mem; VkImageView v; } timg;
 static timg g_i[NIMG]; static _Atomic int g_ni;
+static _Atomic uint32_t g_tbuf_gen = 1;
+uint32_t vka_tbuf_gen_fast(void) { return atomic_load_explicit(&g_tbuf_gen, memory_order_acquire); }
 void vka_tbuf_wrote(uint64_t addr, uint64_t n) {
     if (!atomic_load_explicit(&g_ni, memory_order_relaxed)) return;
     pthread_mutex_lock(&g_mu);
-    for (int i = 0; i < g_ni; i++) if (addr < g_i[i].addr + g_i[i].bytes && g_i[i].addr < addr + n) g_i[i].dirty = 1;
+    int hit = 0;
+    for (int i = 0; i < g_ni; i++) if (addr < g_i[i].addr + g_i[i].bytes && g_i[i].addr < addr + n) { g_i[i].dirty = 1; hit = 1; }
+    if (hit) atomic_fetch_add_explicit(&g_tbuf_gen, 1, memory_order_release);
     pthread_mutex_unlock(&g_mu);
 }
 static void destroy_img(void *a) {
@@ -206,7 +210,7 @@ static timg *img_make(const tb_t *t, int is2d) {   // (g_mu held)
         return NULL;
     }
     int slot = g_ni < NIMG ? g_ni++ : 0;
-    if (slot == 0 && g_ni == NIMG) { for (int i = 1; i < NIMG; i++) if (g_i[i].last < g_i[slot].last) slot = i; retire_img(&g_i[slot]); }
+    if (slot == 0 && g_ni == NIMG) { for (int i = 1; i < NIMG; i++) if (g_i[i].last < g_i[slot].last) slot = i; retire_img(&g_i[slot]); atomic_fetch_add_explicit(&g_tbuf_gen, 1, memory_order_release); }
     g_i[slot] = x;
     return &g_i[slot];
 }

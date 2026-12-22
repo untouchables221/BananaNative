@@ -856,10 +856,10 @@ int vka_mem_release(uintptr_t lo, uintptr_t hi) {
 // The segments this thread found, by address block (the draws look up their vertex and uniform buffers, ~10 lookups a draw): valid while g_sg_gen stands.
 // A segment is unplaced only after the last fence reserved has completed (unplace), so one still in a cache that the generation has not caught yet is not freed under
 // a submission that uses it
-enum { NLC = 1024 };   // indexed by 64 KiB block of the address: the level's ~8,000 draws read buffers in ~1,000 segments
+enum { NLC = 4096 };   // indexed by 64 KiB block + 1-entry MRU: avoids aliasing in multi-GB games
 // Each slot remembers a mapped segment and the last unmapped interval, both valid only for this generation.
-typedef struct { uint64_t gen; seg_t s[NLC]; uintptr_t ng[NLC][2]; } lcache;
-_Static_assert(NLC == 1 << (64 - 54), "lookup hashes into the top 10 bits");
+typedef struct { uint64_t gen; seg_t last; seg_t s[NLC]; uintptr_t ng[NLC][2]; } lcache;
+_Static_assert(NLC == 1 << (64 - 52), "lookup hashes into the top 12 bits");
 static __thread lcache *t_lc;
 // The recording thread's cache outside TLS: a __thread variable of a dlopen'ed library is reached through the dynamic TLS descriptor resolver at every access, and the
 // lookups run ~10 times a draw (profile p2: the lookup 8 % of the replay thread, the resolver in it). The first thread that records a submission (vka_mem_rec_thread) owns it
@@ -874,14 +874,15 @@ static const seg_t *lookup(uintptr_t a, seg_t *tmp) {   // the segment holding a
     if (__builtin_thread_pointer() == atomic_load_explicit(&g_rlc_tp, memory_order_relaxed)) c = &g_rlc;
     else { c = t_lc; if (!c) c = t_lc = calloc(1, sizeof *c); }
     uint64_t gen = atomic_load_explicit(&g_sg_gen, memory_order_acquire);
-    // Contiguous blocks have distinct direct slots. Only pay for the hash on a miss.
+    // Fast 1-entry MRU check, then direct slot (distinct for contiguous blocks); only pay for the hash on a miss.
+    if (c && c->gen == gen && a >= c->last.lo && a < c->last.hi) return &c->last;
     unsigned direct = (a >> 16) & (NLC - 1);
     seg_t *primary = c ? &c->s[direct] : NULL;
-    if (primary && c->gen == gen && a >= primary->lo && a < primary->hi) return primary;
-    unsigned li = (unsigned)((uint64_t)(a >> 16) * 0x9E3779B97F4A7C15ull >> 54);
+    if (primary && c->gen == gen && a >= primary->lo && a < primary->hi) { c->last = *primary; return primary; }
+    unsigned li = (unsigned)((uint64_t)(a >> 16) * 0x9E3779B97F4A7C15ull >> 52);
     seg_t *e = c ? &c->s[li] : NULL;
     if (e && c->gen == gen) {
-        if (a >= e->lo && a < e->hi) return e;
+        if (a >= e->lo && a < e->hi) { c->last = *e; return e; }
         if (a >= c->ng[li][0] && a < c->ng[li][1]) return NULL;
     }
     if (pthread_rwlock_tryrdlock(&g_rw)) {   // contended: a table edit (or, under DM_VK_MEM_LOCK_WHOLE, a placement) holds it
@@ -889,7 +890,7 @@ static const seg_t *lookup(uintptr_t a, seg_t *tmp) {   // the segment holding a
         atomic_fetch_add_explicit(c == &g_rlc ? &g_lkw_rec_ns : &g_lkw_oth_ns, mono_ns() - t0, memory_order_relaxed);
     }
     gen = atomic_load_explicit(&g_sg_gen, memory_order_relaxed);
-    if (c && c->gen != gen) { memset(c->s, 0, sizeof c->s); memset(c->ng, 0, sizeof c->ng); c->gen = gen; }
+    if (c && c->gen != gen) { memset(&c->last, 0, sizeof c->last); memset(c->s, 0, sizeof c->s); memset(c->ng, 0, sizeof c->ng); c->gen = gen; }
     int i = sg_find(a); const seg_t *r = NULL;
     if (i >= 0 && a < g_sg[i].hi) {
         *tmp = g_sg[i]; r = tmp;
@@ -897,6 +898,7 @@ static const seg_t *lookup(uintptr_t a, seg_t *tmp) {   // the segment holding a
         if (c) {
             seg_t *slot = primary->hi && !e->hi ? e : primary;
             *slot = *tmp;
+            c->last = *tmp;
         }
     } else if (c) {
         c->ng[li][0] = i >= 0 ? g_sg[i].hi : 0;

@@ -23,6 +23,7 @@ class VulkanCacheKeys(unittest.TestCase):
 #include <vulkan/vulkan_core.h>
 #include "nvn_obj.h"
 #define VKA_ENV(key, fallback) 1
+static int g_push_dedup = 1, g_push_delta = 1;
 """
         code += draw[draw.index("typedef struct { VkWriteDescriptorSet w["):draw.index("static writes_t g_w;") + len("static writes_t g_w;")] + "\n"
         code += draw[draw.index("enum { PUSH_WORDS"):draw.index("// The replay statistics' line: driver segments")]
@@ -44,6 +45,15 @@ int main(void) {
     assert(push_same(bp, layout) == 2 && g_dwn == 1 && g_dw[0].dstBinding == g_w.n - 1);
     assert(push_same(VK_PIPELINE_BIND_POINT_COMPUTE, layout) == 0);
     assert(push_same(bp, layout) == 1);
+    /* Disabled push dedup and disabled partial push delta */
+    g_push_dedup = 0;
+    assert(push_same(bp, layout) == 0);
+    g_push_dedup = 1;
+    g_push_delta = 0;
+    g_w.bi[g_w.n - 1].offset = 128;
+    assert(push_same(bp, layout) == 0);
+    assert(push_same(bp, layout) == 1);
+    g_push_delta = 1;
     p_set_rt a = {.n = 1}, b = a;
     b.cview[0].format = 1;
     assert(rt_equal(&a, &b));

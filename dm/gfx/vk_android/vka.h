@@ -482,7 +482,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
 void vka_fgt_fg_begin(VkCommandBuffer cb, unsigned k); void vka_fgt_fg_mark(VkCommandBuffer cb, unsigned k, int which); void vka_fgt_fg_end(VkCommandBuffer cb, unsigned k, int ng); void vka_fgt_fg_done(unsigned k);
 void vka_fgt_pr_begin(VkCommandBuffer cb, unsigned k, int gen); void vka_fgt_pr_end(VkCommandBuffer cb, unsigned k); void vka_fgt_pr_done(unsigned k);
 // vka_fgui.c
-int vka_fgui_on(void); void vka_fgui_draw(uint64_t fkey, vka_img *c0); void vka_fgui_tex(uint64_t key, int tid); void vka_fgui_pass_end(VkCommandBuffer cb);
+int vka_fgui_on(void); int vka_fgui_is_on(void); void vka_fgui_draw(uint64_t fkey, vka_img *c0); void vka_fgui_tex(uint64_t key, int tid); void vka_fgui_pass_end(VkCommandBuffer cb);
 typedef struct { VkImage pre, layer; VkImageView pre_v, layer_v, mv_v; uint32_t w, h, mw, mh; float mvs[2]; uint64_t sfence, pre_serial, layer_serial, op_q, pre_q; int has_ui, has_mv, mv_rgba; } vka_fgui_frame;   // mv_rgba: mv_v is RGBA16F (.xy)
 int vka_fgui_pin_q(unsigned fk, uint64_t q, unsigned margin); void vka_fg_unpin_done(void);   // a snapshot read in place again (vka_fgmv.c); the done submissions' pins (vka_framegen.c)
 int vka_fgui_take(uint64_t serial, vka_fgui_frame *u, unsigned fk); void vka_fgui_unpin(unsigned fk); unsigned vka_fgui_pinned(void); int vka_fgui_layer(void); int vka_fgui_cut(void); void vka_fgui_dlss(VkCommandBuffer cb, vka_img *m, int iw, int ih, const float *scale);
@@ -544,10 +544,14 @@ int vka_tbuf_pending(int id, uint8_t dim);           // buffer texture id read a
 void vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb);   // copies buffer texture id's guest memory into its image (outside a render pass)
 VkImageView vka_tbuf_image_view(int id, uint8_t dim);   // that image's view (after vka_tbuf_refresh); VK_NULL_HANDLE = none
 void vka_tbuf_wrote(uint64_t addr, uint64_t n);     // GPU work that writes guest memory [addr, addr+n) was recorded (vka_tex.c gw_add): images of buffer textures over it are copied again at their next use
+uint32_t vka_tbuf_gen_fast(void);                   // generation counter advanced when a buffer-texture image is dirtied or evicted (vka_tbuf.c)
 int vka_tex_id_pending(int id);                     // texture ID id is registered and its image is not made yet (its first use records commands)
 int vka_tbuf_recopy(void); void vka_tbuf_refresh_force(int id, uint8_t dim, VkCommandBuffer cb);   // DM_VK_TBUF_RECOPY: each dispatch copies again (diagnostic)
 VkImageView vka_tex_id_view_rec(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout);   // the same on the recording thread, through a memo (DM_VK_TEX_MEMO)
 VkImageView vka_tex_id_view_samp_rec(int id, int sid, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout, int *nearest);   // the same through sampler ID sid (0: not known), whose pinned level a view of the pass's own target follows (vka_tex.c fb_view_levels)
+uint32_t vka_tex_gen_fast(void);   // acquire read of the texture cache drop/evict generation counter
+uint32_t vka_tex_reg_gen_fast(void);   // acquire read of the texture registration / unhold generation counter
+uint64_t vka_tex_state_gen_fast(void);   // combined (g_tgen << 32) | g_treg_gen for stage readiness & class caches
 VkFormat vka_tex_id_vkfmt(int id);   // the format texture ID id is viewed in, not its (possibly shared) image's (vka_tex.c)
 VkImageView vka_tex_id_view_bits(int id, VkCommandBuffer cb, VkImageLayout *layout);   // a storage view of its image as R32_UINT (4-byte texels), not written into the bindless table (vka_tex.c)
 int vka_tex_id_pending_rec(int id, uint8_t dim);
@@ -585,6 +589,7 @@ typedef struct vka_shader {
     uint8_t fcomp[8];                   // a pixel shader: the components of each colour output its module can write (vka_spv_fout_comps), for the write mask; all 0xf when not read
     struct vka_memu_sh *memu_d;         // a task / mesh shader drawn through compute: its layout and compute / vertex forms (vka_memu.c), made at its first draw
     uint8_t empty_compute;              // its sole compute module immediately returns
+    uint8_t reads_ubo;                  // 0 = unknown, 1 = bindings never read guest UBO memory (walk memoizable), 2 = reads guest UBO memory
     uint8_t memu;                       // such a form itself: 1 a task / mesh shader as compute (the arena, records and push constant in its layout), 2 a generated vertex shader (the arena)
     uint64_t chash;                     // its library entry's hash (vka_shlib_entry_hash), for the pipeline cache's stamp (vka_pso.c); 0 = not in the library
 } vka_shader;
@@ -677,7 +682,7 @@ typedef struct {
     uint32_t ubo_dirty[VKA_NSTAGE];    // uniform buffer slots bound since the open run's last draw, a bit per slot
     // Stamps (vka_stamp: unique across every queue's state) of what a state record last changed, so a draw can tell an input it derived from is unchanged without comparing
     // it: the vertex attribute formats and streams, the vertex buffers, each stage's storage buffers, its texture / sampler / image handles, the pushed constants
-    uint64_t s_vfmt, s_vbuf, s_ssbo[VKA_NSTAGE], s_tex[VKA_NSTAGE], s_push;
+    uint64_t s_vfmt, s_vbuf, s_ubo[VKA_NSTAGE], s_ssbo[VKA_NSTAGE], s_tex[VKA_NSTAGE], s_push, s_dyn;
 } vka_dstate;
 void vka_rt_exec(VkCommandBuffer cb, unsigned op, const void *payload, size_t bytes, vka_dstate *state);
 int vka_rt_memory(VkDescriptorBufferInfo *map, VkDescriptorBufferInfo *log);
@@ -775,6 +780,7 @@ void vka_tex_gw_update(uint64_t dst, uint64_t n, const void *data);
 void vka_tex_gw_opaque(uint64_t dst, uint64_t n);   // bytes the host does not know at recording (shader stores, texture → buffer copies)
 int vka_tex_gw_read(uint64_t addr, uint64_t n, void *out);   // [addr, addr + n) as the GPU sees it now (guest RAM + pending gw_t writes); out NULL = only whether known (no opaque write)
 int vka_tex_gw_read_placed(uint64_t addr, uint64_t n, void *out);   // caller already proved [addr, addr + n) is in placed memory on this thread
+int vka_tex_gw_any(void);   // fast O(1) check: non-zero when pending GPU writes exist that rd_cb must check
 int vka_tex_gml_take(VkDescriptorBufferInfo *bi);  // a raw global memory write log for one draw or dispatch, read when its submission is done (0 = none free)
 void vka_tex_gw_commit(uint64_t fence);
 void vka_tex_gw_stats(unsigned long long *skip, unsigned long long *lskip, unsigned long long *scan, unsigned long long *fail, int *ngw_max);   // vka_tex_gw_read's interval test: lock-free skips, locked skips (refilter or DM_VK_RD_GWLOC=0), reads that scanned, fallback tries with the test on, longest pending list

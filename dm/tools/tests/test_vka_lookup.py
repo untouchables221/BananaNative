@@ -1,5 +1,6 @@
 """Exercise the Android segment lookup without a Vulkan device."""
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -10,12 +11,16 @@ class SegmentCache(unittest.TestCase):
         src = (Path(__file__).resolve().parents[2] / "gfx/vk_android/vka_mem.c").read_text()
         search = src[src.index("static int sg_find"):src.index("static int sg_room")]
         cache = src[src.index("enum { NLC ="):src.index("int vka_addr(")]
+        m = re.search(r"enum\s*\{\s*NLC\s*=\s*(\d+)\s*\}", cache)
+        self.assertIsNotNone(m, "could not parse NLC from vka_mem.c")
+        nlc = int(m.group(1))
+        prelude = PRELUDE.replace("NLC_CAP", str(nlc))
         cache = "#define sg_find(a) (searches++, sg_find(a))\n" + cache
         chunks = src[src.index("int vka_mem_chunks("):src.index("// ---------- Pools")]
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "lookup"
             subprocess.run(["cc", "-std=gnu11", "-pthread", "-x", "c", "-", "-o", exe],
-                           input=PRELUDE + search + cache + chunks + CASES, text=True, check=True)
+                           input=prelude + search + cache + chunks + CASES, text=True, check=True)
             subprocess.run([exe], check=True)
 
 
@@ -27,7 +32,7 @@ PRELUDE = """
 #include <stdlib.h>
 #include <string.h>
 typedef struct { uintptr_t lo, hi, bda; } seg_t;
-static seg_t g_sg[1024];
+static seg_t g_sg[NLC_CAP];
 static int g_nsg;
 static _Atomic uint64_t g_sg_gen, g_lkw_rec_ns, g_lkw_oth_ns;
 static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
@@ -44,6 +49,7 @@ static uint64_t vka_mem_gen(void) { return g_sg_gen; }
 
 CASES = """
 static void check(void) {
+    _Static_assert(sizeof g_sg / sizeof g_sg[0] >= NLC, "g_sg fixture must hold NLC segments");
     seg_t tmp;
     uintptr_t block = 1u << 16;
     g_nsg = NLC;
