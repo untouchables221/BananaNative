@@ -94,6 +94,8 @@ The v262144 full scan on the AYN Thor matched the profile and found [555 shader 
 
 - [Targeted scan fell back on legacy mesh pairs](../../../docs/reference/packing.md#legacy-mesh-pairs-trigger-a-full-shader-scan-android).
 
+- [Android APK size with one shared host](../../../docs/reference/packing.md#the-android-apk-exceeds-100-mib-with-one-shared-host) (resolved).
+
 - [NVN2 task and mesh shaders fail on primitive IDs and narrow payloads](../../../docs/reference/shaders.md#nvn2-task-and-mesh-shaders-fail-on-primitive-ids-and-narrow-payloads).
 - [A key's copy moved from the place the profile's map names](../../../docs/reference/packing.md#a-keys-copy-moved-from-the-place-the-profiles-map-names): `_clock.w3d` also holds two keys the map names under `blocker_full.w3d` (upstream nxnative #3130); the split keeps the map's place.
 - SHN resources and embedded shader objects.

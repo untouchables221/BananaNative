@@ -185,6 +185,7 @@ final class PackNative {
     }
 
     private static void unzip(String asset, InputStream in, File to, long total, long later, IntConsumer progress) throws IOException {
+        ProfileTables tables = new ProfileTables();
         String top = to.getCanonicalPath() + File.separator;
         byte[] buf = new byte[1 << 16];
         int last = -1;
@@ -206,7 +207,7 @@ final class PackNative {
                 f.getParentFile().mkdirs();
                 try (OutputStream out = new FileOutputStream(f)) {
                     if (table) {
-                        ProfileTables.restore(z, out);
+                        tables.restore(name, z, out);
                         continue;
                     }
                     int n;
