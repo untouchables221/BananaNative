@@ -2,6 +2,8 @@
 
 # Banana Native
 
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.bananative.app%22%2C%22url%22%3A%22https%3A%2F%2Fgit.eden-emu.dev%2FWick3dPhant0m%2FBananaNative%22%2C%22author%22%3A%22Wick3dPhant0m%22%2C%22name%22%3A%22Banana%20Native%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%7D%22%2C%22overrideSource%22%3A%22Codeberg%22%7D"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/v1.7.4/assets/graphics/badge_obtainium.png" alt="Add Banana Native to Obtainium, including preview releases" width="180"></a>
+
 Banana Native runs Switch and Switch 2 games from your own dumps on Android phones. Like Wine, it emulates no hardware: the
 game's own ARM64 code runs on the phone's CPU, Banana Native supplies the system services it calls and translates its
 graphics to Vulkan. It is an Android port of [nxnative](https://github.com/seedds/nxnative) by seedds.
