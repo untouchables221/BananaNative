@@ -82,6 +82,12 @@ The launcher's states for a pack whose library of this APK's version is missing 
 
 Measured on the Mac (DKB, 2026-11-04, version `6607c8d19abc`): see [the simulation](#delta-update-simulation-2026-11-04).
 
+#### Version-specific shader sets
+
+A dump can lack optional shaders from other game versions. For a clean build of that exact set, store its `vk_delta.tsv` and the sorted missing keys in `absent.tsv` under `dm/games/<id>/vk_delta/<digest>/`. The digest is `game.delta_scope(keys)`, the SHA-256 of the unique missing keys in sorted order, each followed by LF. Check that every missing key is optional and that the manifest covers exactly the remaining selection and its available pixel shader dependencies. Run `dm.tools.tests.test_android_shader_delta.SplitDelta` and compare the incremental library with a clean build before shipping.
+
+After validating the split, both packers pass `DMSH_VK_ABSENT_FILE`. Only an exact match selects a scoped manifest. Otherwise the usual profile lookup applies. The launcher shows estimates and offers header-only updates only from full profile manifests, since it checks the card before splitting the dump.
+
 #### Delta update simulation (2026-11-04)
 
 DKB, `J=12`, the package of `release-final3`, all in `040074A01BF12000-work/delta-sim/` (the scripts' output there, `sim2.out`). Version B = `6607c8d19abc`.
@@ -98,7 +104,9 @@ DKB, `J=12`, the package of `release-final3`, all in `040074A01BF12000-work/delt
 
 ### Restamp
 
-When a new version's library equals an older one byte for byte but for the header's version (`vk_chain`) and `abi`, the update needs no job at all. `--publish-delta` with that older library writes a `stamp` row into the manifest: `stamp <older version> <SHA-256 of the older file> <SHA-256 of this version's file>` (`vk_android_delta.py stamp_only`; byte-identity is the rule: a shader that builds in neither counts in the `from` row, as MKW 1.8.0's one does). The APK carries the rows (`Profile.stamp`, a column of `NX_PROFILES`). When a game card is checked and its pack has no library of the APK's version, `ShaderLibs.restamp` takes an older library of the pack whose SHA-256 is a row's first hash, copies it with those two header fields rewritten (`restamped_header`) into `shaders/.restamp-<V>/` with its `inputs.tsv`, and moves it to `shaders/v-<V>/` only when the copy's SHA-256 is the row's second hash: the Mac's library of this version. That takes seconds (one copy, two hashes), with no split and no translation; the older library stays. A library made on the phone by the same tools is the Mac's byte for byte, so it qualifies too; a damaged or different one does not, and updates as before. A later version whose shaders change gets no `stamp` row: phones then update by delta as usual, so the carry-over ends by itself.
+A `stamp` row records the older Vulkan version and the SHA-256 hashes of the complete old and new libraries. The APK carries these rows in `Profile.stamp`. The standard `--publish-delta` command detects differences confined to the Vulkan version and ABI. For a base chain change, release builds can also include a row after verifying byte equality everywhere except the base chain and Vulkan version (bytes 8–39) and ABI (bytes 116–127). Equal shader counts or entry hashes alone cannot establish this.
+
+When the current library is missing, `ShaderLibs.restamp` checks the source hash, copies the library into `shaders/.restamp-<V>/` with all three fields set to the APK’s values and verifies the result against the clean build’s hash. Only then does it copy `inputs.tsv` and rename the directory to `shaders/v-<V>/`. The original stays in place. A mismatch falls back to the normal update. A successful copy skips splitting and translation.
 
 First use, 2026-11-04 (tools digest `44b34b6f8f94` kept at version `6607c8d19abc`, `vk_android_same.tsv`): the release library `v-66d1dd2cd5ff` and `v-6607c8d19abc` differ in 22 header bytes only, for DKB (364,249,307 bytes) and MKW 1.8.0 (167,573,823 bytes), so APKs of `6607c8d19abc` take a release pack's shaders over without an update.
 

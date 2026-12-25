@@ -13,6 +13,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
+def delta_scope(absent):
+    """Directory name for a shader delta built with exactly these optional keys absent."""
+    import hashlib
+    return hashlib.sha256(''.join(k + '\n' for k in sorted(set(absent))).encode()).hexdigest()
+
+
 class Game:
     def __init__(self, d):
         self.dir = Path(d).resolve(); self.id = self.dir.name; self.rows = []
@@ -31,7 +37,17 @@ class Game:
 
     def words(self, key, default=None): return self.get(key, default).split()
     def int(self, key): return int(self.get(key), 0)
-    def table(self, name): return self.dir / name
+    def table(self, name):
+        # Both packers pass the validated optional keys absent from this split.
+        # A different set can change vertex padding, even for keys present in both.
+        if name == 'vk_delta.tsv' and (missing := os.environ.get('DMSH_VK_ABSENT_FILE')):
+            root = self.dir / 'vk_delta'
+            if root.is_dir():
+                keys = set(Path(missing).read_text(encoding='utf-8').splitlines())
+                if keys:
+                    scoped = root / delta_scope(keys) / name
+                    if scoped.is_file(): return scoped
+        return self.dir / name
 
     @property
     def title_id(self): return int(self.get('title_id'), 16)

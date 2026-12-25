@@ -54,13 +54,13 @@ def borrowed(*names):
     return [ns[n] for n in names]
 
 
-def profile_keys(prof):
+def profile_keys(prof, absent=frozenset()):
     """The keys a phone builds for a profile folder: delta.phone_keys with the profile's map, selected set and pairs"""
     load_pairs, build_keys = borrowed('load_pairs', 'build_keys')
     mapk = {c[3] for c in (l.rstrip('\n').split('\t') for l in (prof / 'shader_map.tsv').read_text().splitlines()) if len(c) > 4 and c[0].endswith('.bin')}
     seen = prof / delta.SELECTED
     g = type('G', (), {'table': lambda self, t: prof / t})()
-    return delta.phone_keys(mapk, seen.read_text() if seen.exists() else None, load_pairs(g, str(prof / 'shader_map.tsv')), build_keys)
+    return delta.phone_keys(mapk - absent, seen.read_text() if seen.exists() else None, load_pairs(g, str(prof / 'shader_map.tsv')), build_keys)
 
 
 def write_lib(path, version, game=GAME, abi='', shaders=(), codec=1, inputs='5dd843bed8d1'):
@@ -263,6 +263,45 @@ class Manifest(unittest.TestCase):
                 self.assertEqual(set(m['hashes']), profile_keys(f.parent), f'{f}: not the keys a phone builds (its shader_map.tsv, or its shader_seen.tsv with their pairs)')
             if f'"{m["version"]}"' not in hdr: print(f'\n{f} is of version {m["version"]}, older than this tree\'s: phones make a full build until it is published again', file=sys.stderr)
             self.assertNotIn(m['version'], m['from'])
+
+
+class SplitDelta(unittest.TestCase):
+    def test_published_splits(self):
+        from dm.games.game import delta_scope
+        for f in (REPO / 'dm/games').glob('*/vk_delta/*/vk_delta.tsv'):
+            prof = f.parents[2]
+            missing = set((f.parent / 'absent.tsv').read_text().splitlines())
+            optional = {line.split('\t')[0] for line in (prof / 'shader_optional.tsv').read_text().splitlines()}
+            self.assertTrue(missing and missing <= optional, f)
+            self.assertEqual(f.parent.name, delta_scope(missing), f)
+            m = delta.parse_manifest(f.read_text())
+            self.assertEqual(m['game'], prof.name)
+            if f'"{m["version"]}"' in (REPO / 'dm/gfx/nvn/dmsh_chain_vk.h').read_text():
+                self.assertEqual(set(m['hashes']), profile_keys(prof, missing), f)
+                self.assertNotIn('-', m['hashes'].values())
+
+    def test_only_the_validated_split_uses_its_own_manifest(self):
+        from dm.games.game import Game, delta_scope
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp).resolve() / GAME
+            profile.mkdir()
+            (profile / 'game.tsv').write_text('title_id\t' + GAME + '\n')
+            game = Game(profile)
+            absent = Path(tmp) / 'absent.tsv'
+            keys = ['0000000000000001', '0000000000000002']
+            full = profile / delta.MANIFEST
+            scoped = profile / 'vk_delta' / delta_scope(keys) / delta.MANIFEST
+            scoped.parent.mkdir(parents=True)
+            scoped.touch()
+            with patch.dict(os.environ, DMSH_VK_ABSENT_FILE=str(absent)):
+                absent.write_text('\n'.join(reversed(keys)) + '\n')
+                self.assertEqual(game.table(delta.MANIFEST), scoped)
+                self.assertEqual(game.table('shader_map.tsv'), profile / 'shader_map.tsv')
+                for other in ([], keys[:1], keys + ['0000000000000003']):
+                    absent.write_text('\n'.join(other))
+                    self.assertEqual(game.table(delta.MANIFEST), full)
+            with patch.dict(os.environ, DMSH_VK_ABSENT_FILE=''):
+                self.assertEqual(game.table(delta.MANIFEST), full)
 
 
 class PublishDelta(unittest.TestCase):
@@ -626,21 +665,24 @@ class Launcher(unittest.TestCase):
 
     def test_restamp(self):
         pack = self.tmp / 'rs'; cur = '6607c8d19abc'; abi = '01b52a48538b'
+        chain = '0123456789ab'
         sh = [('00000000000000aa', [spirv(10, 1)], b''), ('00000000000000bb', [spirv(40, 2)], b'x' * 33)]
         old = pack / 'shaders/v-66d1dd2cd5ff'; write_lib(old / 'dmsh_vk.lib', '66d1dd2cd5ff', shaders=sh); (old / 'inputs.tsv').write_text('game\t040074A01BF12000\ninputs\t5dd843bed8d1\n')
         mac = self.tmp / 'mac.lib'; write_lib(mac, cur, abi=abi, shaders=sh)
+        mac.write_bytes(mac.read_bytes()[:8] + chain.encode() + mac.read_bytes()[20:])
         o, n = delta.sha256_file(old / 'dmsh_vk.lib'), delta.sha256_file(mac)
-        self.assertEqual(self.java('restamp', pack, GAME, cur, abi, f'66d1dd2cd5ff:{o}:{"0" * 64}'), 'none', 'a copy that is not the Mac library is never taken')
+        self.assertEqual(self.java('restamp', pack, GAME, cur, abi, chain, f'66d1dd2cd5ff:{o}:{"0" * 64}'), 'none', 'a copy that is not the Mac library is never taken')
         self.assertFalse((pack / f'shaders/v-{cur}').exists() or (pack / f'shaders/.restamp-{cur}').exists(), 'and leaves nothing behind')
-        self.assertEqual(self.java('restamp', pack, GAME, cur, abi, f'66d1dd2cd5ff:{"0" * 64}:{n}'), 'none', 'an older library that is not the one compared')
-        self.assertEqual(self.java('restamp', pack, '0100000000001000', cur, abi, f'66d1dd2cd5ff:{o}:{n}'), 'none', 'another game')
-        self.assertEqual(self.java('restamp', pack, GAME, cur, abi, f'111111111111:{o}:{n};66d1dd2cd5ff:{o}:{n}'), '66d1dd2cd5ff')
+        self.assertEqual(self.java('restamp', pack, GAME, cur, abi, chain, f'66d1dd2cd5ff:{"0" * 64}:{n}'), 'none', 'an older library that is not the one compared')
+        self.assertEqual(self.java('restamp', pack, '0100000000001000', cur, abi, chain, f'66d1dd2cd5ff:{o}:{n}'), 'none', 'another game')
+        self.assertEqual(self.java('restamp', pack, GAME, cur, abi, 'a139922bad5c', f'66d1dd2cd5ff:{o}:{n}'), 'none', 'wrong base chain')
+        self.assertEqual(self.java('restamp', pack, GAME, cur, abi, chain, f'111111111111:{o}:{n};66d1dd2cd5ff:{o}:{n}'), '66d1dd2cd5ff')
         new = pack / f'shaders/v-{cur}'
         self.assertEqual((new / 'dmsh_vk.lib').read_bytes(), mac.read_bytes(), 'the Mac library byte for byte')
         self.assertEqual((new / 'inputs.tsv').read_text(), (old / 'inputs.tsv').read_text())
         self.assertTrue((old / 'dmsh_vk.lib').is_file(), 'the older library stays')
-        self.assertEqual(self.java('restamp', pack, GAME, cur, abi, f'66d1dd2cd5ff:{o}:{n}'), 'none', 'once only: this version has its library')
-        self.assertEqual(self.java('restamp', pack, GAME, cur, abi, ''), 'none')
+        self.assertEqual(self.java('restamp', pack, GAME, cur, abi, chain, f'66d1dd2cd5ff:{o}:{n}'), 'none', 'once only: this version has its library')
+        self.assertEqual(self.java('restamp', pack, GAME, cur, abi, chain, ''), 'none')
 
     def test_known_transition(self):
         """A library of a VK chain the table knows for this chain is MOVED in as this version's (one rename, the header's version, abi and chain rewritten in place, the

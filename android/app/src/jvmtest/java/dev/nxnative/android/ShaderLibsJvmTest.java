@@ -94,7 +94,7 @@ public final class ShaderLibsJvmTest {
             case "knownrecover": System.out.println("knownrecover " + ShaderLibs.knownRecover(new File(a[1]), a[2], 1794787200000L)); break;
             case "knownis": System.out.println("knownis " + ShaderLibs.knownTransition(a[1], a[2])); break;
             case "restamp": {
-                String v = ShaderLibs.restamp(new File(a[1]), a[2], a[3], a[4], a[5]);
+                String v = ShaderLibs.restamp(new File(a[1]), a[2], a[3], a[4], a[5], a[6]);
                 System.out.println("restamp " + (v == null ? "none" : v));
                 break;
             }

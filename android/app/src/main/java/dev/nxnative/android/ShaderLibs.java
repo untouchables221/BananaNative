@@ -552,18 +552,19 @@ final class ShaderLibs {
         return b;
     }
 
-    // ---- Restamp: the manifest's "stamp" rows (vk_android_delta.py STAMP_FIELDS, restamped_header) ----
+    // ---- Restamp: the manifest's "stamp" rows ----
 
     static final int STAMP_VERSION_AT = 24, STAMP_VERSION_LEN = 16, STAMP_ABI_AT = 116, STAMP_ABI_LEN = 12;
     private static final Object RESTAMP = new Object();   // one restamp at a time (two cards may name the same pack)
 
     /**
      * Writes this version's library (shaders/v-&lt;current&gt;/) from an older one of the pack that a "stamp" row names, when the pack has none of its own: the older file's
-     * SHA-256 must be the row's first hash; it is copied with its header's version set to current and its abi to abi, into shaders/.restamp-&lt;current&gt;/ with the
+     * SHA-256 must be the row's first hash; it is copied with its header's chain, version and ABI set to this build’s values, into shaders/.restamp-&lt;current&gt;/ with the
      * older folder's inputs.tsv, and moved in by rename only when the copy's SHA-256 is the row's second hash (the Mac's library of this version, byte for byte). The
      * older library stays. stamps: "version:old SHA-256:new SHA-256", ';' between them. → the older version taken over, null when none was (nothing changed then)
      */
-    static String restamp(File packDir, String titleId, String current, String abi, String stamps) {
+    static String restamp(File packDir, String titleId, String current, String abi, String chain, String stamps) {
+        if (chain == null || !chain.matches("[0-9a-f]{12}")) return null;
         if (stamps == null || stamps.isEmpty() || current == null || !current.matches("[0-9a-f]{12}") || abi == null || !abi.matches("[0-9a-f]{12}")) return null;
         File sh = new File(packDir, "shaders"), want = new File(sh, "v-" + current), tmp = new File(sh, ".restamp-" + current);
         synchronized (RESTAMP) {
@@ -579,7 +580,7 @@ final class ShaderLibs {
                     if (sh.getUsableSpace() < lib.length() + (64L << 20)) return null;
                     deleteTree(tmp);
                     if (!tmp.mkdirs()) continue;
-                    if (!c[2].equals(copyStamped(lib, new File(tmp, "dmsh_vk.lib"), current, abi))) { deleteTree(tmp); continue; }
+                    if (!c[2].equals(copyStamped(lib, new File(tmp, "dmsh_vk.lib"), current, abi, chain))) { deleteTree(tmp); continue; }
                     File in = new File(from, "inputs.tsv");
                     if (in.isFile()) Files.copy(in.toPath(), new File(tmp, "inputs.tsv").toPath());
                     if (want.isDirectory()) want.delete();   // an empty folder of this version (a stopped job's): only an empty one goes
@@ -608,19 +609,16 @@ final class ShaderLibs {
         return hex(md.digest());
     }
 
-    /** Copies a library with its version and abi fields set (as vk_android_delta.py restamped_header), synced; → the copy's SHA-256 */
-    private static String copyStamped(File src, File dst, String version, String abi) throws IOException, NoSuchAlgorithmException {
+    /** Copies a library with its chain, version and ABI fields set, synced; → the copy's SHA-256 */
+    private static String copyStamped(File src, File dst, String version, String abi, String chain) throws IOException, NoSuchAlgorithmException {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         byte[] buf = new byte[1 << 20];
         try (InputStream in = new FileInputStream(src); FileOutputStream out = new FileOutputStream(dst)) {
             byte[] h = new byte[128];
             for (int got = 0, n; got < h.length; got += n) if ((n = in.read(h, got, h.length - got)) < 0) throw new IOException("short library");
-            java.util.Arrays.fill(h, STAMP_VERSION_AT, STAMP_VERSION_AT + STAMP_VERSION_LEN, (byte) 0);
-            byte[] v = version.getBytes(StandardCharsets.US_ASCII);
-            System.arraycopy(v, 0, h, STAMP_VERSION_AT, Math.min(v.length, STAMP_VERSION_LEN));
-            java.util.Arrays.fill(h, STAMP_ABI_AT, STAMP_ABI_AT + STAMP_ABI_LEN, (byte) 0);
-            byte[] a = abi.getBytes(StandardCharsets.US_ASCII);
-            System.arraycopy(a, 0, h, STAMP_ABI_AT, Math.min(a.length, STAMP_ABI_LEN));
+            System.arraycopy(field(chain, STAMP_CHAIN_LEN), 0, h, STAMP_CHAIN_AT, STAMP_CHAIN_LEN);
+            System.arraycopy(field(version, STAMP_VERSION_LEN), 0, h, STAMP_VERSION_AT, STAMP_VERSION_LEN);
+            System.arraycopy(field(abi, STAMP_ABI_LEN), 0, h, STAMP_ABI_AT, STAMP_ABI_LEN);
             out.write(h); md.update(h);
             for (int n; (n = in.read(buf)) > 0; ) { out.write(buf, 0, n); md.update(buf, 0, n); }
             out.getFD().sync();
