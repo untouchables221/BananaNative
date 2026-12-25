@@ -2671,3 +2671,10 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Cause:** The estimate included fast graphics cache hits long after workers had moved to cold compute pipelines.
 - **Fix:** Estimate throughput from the most recent 10 to 20 seconds of progress after the initial sample. Report an unknown estimate when the window has no completions.
 - **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game).
+### Render conditions stop mesh compute look-ahead on the Vulkan replay (Android)
+
+- **Symptom:** on devices without native `VK_EXT_mesh_shader` (Turnip on Adreno 740, or Qualcomm proprietary drivers using compute emulation), mesh compute look-ahead stops at `RenderControl` commands inside an active pass (`21.0` stops/frame in Kokiri Forest), splitting mesh compute batches into `2.24` draws/batch (`4.22` draws/split pass).
+- **Cause:** `vka_exec.c`'s mesh compute look-ahead stopped unconditionally on `CMD_RENDER_CTRL`, and redundant `CMD_SET_RT` commands matching the active pass broke look-ahead even under `DM_VK_PASS_KEEP`.
+- **Fix:** general, in `dm/gfx/vk_android/vka_memu_cond.h` (`vka_memu_cond_ok`) and `vka_ctl.c` / `vka_exec.c` / `vka_draw.c` (`DM_VK_MESH_EMU_COND=1` default, live; `0` restores the previous stop). Evaluates `RenderControl` conditions across the look-ahead span and steps past redundant `SetRenderTargets` of the active pass when `DM_VK_PASS_KEEP` is on.
+- **Check:** `t_android_memu` (ASan+UBSan), `test_vka_memu.py`, and phone runs on an AYN Thor (`Adreno 740`, Turnip `27.0.0-devel`, Kokiri Forest): look-ahead `RenderControl` stops fell from `21.0/frame` (`n=43`) to `0.9/frame` while mesh compute batching rose from `2.24` (`4.22` draws/split pass, `n=48`) to `5.63-6.85` draws/batch (`13.81-56.20` draws/split pass); live gameplay on Qualcomm's driver is pending.
+- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game).

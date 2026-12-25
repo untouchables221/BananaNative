@@ -1318,6 +1318,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - Shrine passes lose colour data when multiple attachment slots name one view. → [Duplicate colour views lose the written tile](../reference/rendering.md#duplicate-colour-views-lose-the-written-tile)
 - The Vulkan log reports more than 256 raw global memory write logs in flight. Subsequent GPU writes can leave textures stale. → [Raw global memory write logs exhausted in one submission](../reference/rendering.md#raw-global-memory-write-logs-exhausted-in-one-submission)
 - The launcher predicts seconds remaining for minutes of compilation. → [Pipeline preparation estimate stays low during cold compiles](../reference/rendering.md#pipeline-preparation-estimate-stays-low-during-cold-compiles)
+- on devices without native `VK_EXT_mesh_shader` (Turnip on Adreno 740, or Qualcomm proprietary drivers using compute emulation), mesh compute look-ahead stops at `RenderControl` commands inside an active pass (`21.0` stops/frame in Kokiri Forest), splitting mesh compute batches into `2.24` draws/batch (`4.22` draws/split pass). → [Render conditions stop mesh compute look-ahead on the Vulkan replay (Android)](../reference/rendering.md#render-conditions-stop-mesh-compute-look-ahead-on-the-vulkan-replay-android)
 
 ## Shaders
 
