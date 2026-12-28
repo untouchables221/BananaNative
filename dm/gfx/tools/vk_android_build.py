@@ -382,6 +382,9 @@ _bad = [] if WORKER else check_translator(XLATE_LIB)   # (the parent checked the
 if _bad: sys.exit('\n'.join('[RED] translator does not match the lock file: ' + b for b in _bad))
 
 GAME = dmsh_chain.load_game(); INPUTS = dmsh_chain.inputs(GAME)
+PUSH1_STAGES = GAME.words('shader_push1_stages', '')
+if set(PUSH1_STAGES) - {'vs', 'ps'}:
+    sys.exit('[RED] shader_push1_stages accepts only vs and ps')
 TABLES = _Tables(GAME, dm_dir)
 # Only resumable results depend on the split's tables. The library and delta manifest must still match the launcher's profile stamp.
 CACHE_INPUTS = dmsh_chain.inputs(TABLES) if TABLES.generated else INPUTS
@@ -1187,6 +1190,12 @@ def fin(key, bd, job, c1, xerr):
 def stopped(): return False   # (a worker's says whether the parent wants it to stop: serve)
 
 
+def set_push_bank(job, stages):
+    """Restrict the translator's extra c[25] mapping to graphics stages known to use block 1."""
+    if job.get('arch') == 'sm86' and job['stage'] in stages:
+        job['stage_bank'] = 25
+
+
 def run_batch(batch, count=True):
     """Translate a batch of shaders in one translator call, finish each (fin) and write its result file (count: they are in the progress's total)"""
     bd = tempfile.mkdtemp(prefix='b_', dir=w); jobs, c1s = {}, {}
@@ -1196,6 +1205,7 @@ def run_batch(batch, count=True):
         jobs[key], c1s[key] = NS['job_for'](key, name, record, bd)
         if STAGE_OF[key] == 'ds': tess_mode_read(key, record)
         jobs[key].update(ANSWERS)
+        set_push_bank(jobs[key], PUSH1_STAGES)
         if jobs[key]['stage'] == 'cs': jobs[key]['first_store'] = True
         if STAGE_OF[key] == 'ms': jobs[key]['gl_depth_spec'] = VK['SPEC_GL_DEPTH']
     r = translate([jobs[k] for k in batch], bd, batch[0])
