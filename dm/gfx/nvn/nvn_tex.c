@@ -160,6 +160,9 @@ void nvn_tex_layout(const nvn_texdesc *d, nvn_texlayout *o) {
         if (dpl == 3) tileD = pl >> 4;
     } else if (dpl == 2 && sparse_of(d) && sparse_tile_h(t.bpb) >= 0 && blk(w * sx, t.bw) * t.bpb >= (128u >> sparse_tile_h(t.bpb)) * 64
                && blk(h * sy, t.bh) >= 8u << sparse_tile_h(t.bpb)) tileH = (unsigned)sparse_tile_h(t.bpb);
+    // Streamed 2D surfaces with flag 0x2000 have one GOB per block in height.
+    // Keep explicit layouts, sparse tiles, multisampling and other targets unchanged.
+    else if (d->target == 1 && d->samples <= 1 && (d->flags & 0x2000) && !sparse_of(d)) tileH = 0;
     else if (dpl == 2) { uint32_t ah = blk(h * sy, t.bh); tileH = pick_tile(ah * 3 / 16); }
     else if (dpl == 3) tileD = pick_tile(z + z / 2);
     uint64_t ls = layer_bytes(d, dpl, layered, w, h, z, tileH, tileD, t);

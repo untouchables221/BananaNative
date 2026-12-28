@@ -38,6 +38,39 @@ static const shape_t driver[] = {
     {"sparse BGRA8 1350x270",                       1, 0x9c, 0x20, 1350, 270, 1, 1, 0, 0,    0x210000, 0x210000, 0, 0x10000, 4, 0},
 };
 
+// Synthetic 2D textures with flag 0x2000. A GOB spans 64 bytes and eight rows.
+static int single_gob_layout(void) {
+    nvn_texdesc d = {.target = 1, .format = 0x7d, .flags = 0x2000, .width = 1024, .height = 1024, .depth = 1, .levels = 11};
+    nvn_texlayout l;
+    nvn_tex_layout(&d, &l);
+    uint64_t end = 0;
+    for (unsigned i = 0; i < d.levels; i++) {
+        if (nvn_tex_level_offset(&d, i) != end) return 0;
+        unsigned blocks = ((1024u >> i) + 5) / 6;  // ASTC 6x6, 16 bytes per block
+        end += ((blocks + 3) / 4) * ((blocks + 7) / 8) * 512;
+    }
+    if (l.tileH || l.size != end) return 0;
+    d.format = 0x25; d.width = d.height = 512; d.levels = 1;
+    nvn_tex_layout(&d, &l);
+    if (l.tileH || l.size != 512 * 512 * 4) return 0;
+    d.pkg_layout = 4;
+    nvn_tex_layout(&d, &l);
+    if (l.tileH != 3) return 0;
+    d.pkg_layout = 0;
+    for (unsigned flags = 0; flags <= 0x20; flags += 0x20) {
+        d.flags = flags;
+        nvn_tex_layout(&d, &l);
+        if (!l.tileH) return 0;
+        if (flags) {
+            nvn_texlayout sparse;
+            d.flags |= 0x2000;
+            nvn_tex_layout(&d, &sparse);
+            if (l.tileH != sparse.tileH || l.size != sparse.size) return 0;
+        }
+    }
+    return 1;
+}
+
 int main(void) {
     int fail = 0, n = (int)(sizeof driver / sizeof *driver);
     for (int i = 0; i < n; i++) {
@@ -97,6 +130,7 @@ int main(void) {
         if (c != 0x120) { n2_ok = 0; printf("FAIL storage classes (NVN2): compressible depth/stencil #%zu = %#x, want 0x120\n", i, c); }
     }
     if (!n2_ok) fail++;
-    printf("t_tex_layout: %d of %d shapes match\n", n + 4 - fail, n + 4);
+    if (!single_gob_layout()) { fail++; printf("FAIL 0x2000 texture layout\n"); }
+    printf("t_tex_layout: %d of %d shapes match\n", n + 5 - fail, n + 5);
     return fail != 0;
 }

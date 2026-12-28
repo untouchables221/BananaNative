@@ -113,6 +113,13 @@ A game may tell NVN objects apart by their bytes, without an NVN call. A host re
 - **Found on:** [OCTOPATH TRAVELER](../../dm/games/010057D006492000/README.md): 221 pools by the first village; the same route with the old alias left the ground, plants and props black.
 - **Not checked:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md) (no game files on hand), whose pool should take the alias branch as before.
 
+### One-GOB block height for streamed 2D textures
+
+- **Symptom:** Misplaced mip levels or scrambled colours on 2D textures with flag `0x2000`.
+- **Cause:** The automatic block height groups several GOB rows together. These surfaces store a single GOB row per block even when both layouts occupy the same space.
+- **Fix:** In `nvn_tex_layout`, use block height zero for ordinary single-sampled 2D surfaces carrying the flag. Explicit packaged layouts and sparse tiles retain their own rules. The byte order within a GOB is a separate device setting.
+- **Found on:** The Witcher 3 Remastered (Switch 2, registration in #913), ASTC 6x6 mip chains and an RGBA8 colour lookup texture.
+
 ### The sparse tile layout of a texture
 
 - **Symptom:** `[RED] NVN unimplemented function called: nvnTextureBuilderGetSparseTileLayout`, then an out-of-memory abort in Unreal's allocator (`Failed to allocate 1879113728 bytes from Standard Allocator`, on `DM_DBG=1`).
