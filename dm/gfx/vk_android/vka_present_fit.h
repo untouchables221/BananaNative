@@ -22,3 +22,29 @@ static inline void vka_fit_rect(int ew, int eh, int cw, int ch, int stretch, int
     if (dh < 1) dh = 1;
     r[0] = (int)((long)(ew - dw) * place_x / 10000); r[1] = (int)((long)(eh - dh) * place_y / 10000); r[2] = dw; r[3] = dh;
 }
+
+// Disjoint rectangles outside an opaque picture, in swapchain coordinates after rotation.
+// A clipped or absent picture must still leave every uncovered pixel black.
+static inline int vka_fit_bars(int w, int h, int x, int y, int dw, int dh, int bars[4][4]) {
+    int n = 0;
+    if (x >= w || y >= h || dw <= 0 || dh <= 0 || x <= -dw || y <= -dh) {
+        bars[0][0] = bars[0][1] = 0;
+        bars[0][2] = w;
+        bars[0][3] = h;
+        return 1;
+    }
+    if (x < 0) { dw += x; x = 0; }
+    if (y < 0) { dh += y; y = 0; }
+    if (dw > w - x) dw = w - x;
+    if (dh > h - y) dh = h - y;
+    const int rects[4][4] = {
+        {0, 0, w, y}, {0, y + dh, w, h - y - dh},
+        {0, y, x, dh}, {x + dw, y, w - x - dw, dh}
+    };
+    for (int i = 0; i < 4; i++) {
+        if (!rects[i][2] || !rects[i][3]) continue;
+        for (int j = 0; j < 4; j++) bars[n][j] = rects[i][j];
+        n++;
+    }
+    return n;
+}

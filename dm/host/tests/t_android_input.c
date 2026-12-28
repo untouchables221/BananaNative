@@ -238,7 +238,29 @@ static void t_sensor_skew(void) {
       for (int i = 1; i < 4; i++) CHECK((t[i] + add) - (t[i - 1] + add) == 5 * (int64_t)ms, "spacing kept");
       CHECK((int64_t)now - (t[3] + add) == NXIN_SENSOR_LAG_OK_NS, "the newest 20 ms behind: %lld", (long long)((int64_t)now - (t[3] + add))); }
 }
+// Each pixel belongs to the picture or exactly one bar, including at clipped edges.
+static void t_bars(void) {
+    enum { W = 7, H = 5 };
+    for (int x = -2; x <= W; x++) for (int y = -2; y <= H; y++)
+    for (int w = 0; w <= W + 1; w++) for (int h = 0; h <= H + 1; h++) {
+        int bars[4][4], n = vka_fit_bars(W, H, x, y, w, h, bars);
+        int hits[H][W] = {{0}};
+        for (int k = 0; k < n; k++) {
+            int *r = bars[k];
+            if (r[0] < 0 || r[1] < 0 || r[2] <= 0 || r[3] <= 0 || r[0]+r[2] > W || r[1]+r[3] > H) {
+                CHECK(0, "invalid clear rectangle"); return;
+            }
+            for (int j = r[1]; j < r[1]+r[3]; j++)
+                for (int i = r[0]; i < r[0]+r[2]; i++) hits[j][i]++;
+        }
+        for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) {
+            int inside = x <= i && i < x+w && y <= j && j < y+h;
+            CHECK(hits[j][i] == !inside, "bar coverage at %d,%d for %d,%d %dx%d", i, j, x, y, w, h);
+        }
+    }
+}
 int main(void) {
+    t_bars();
     t_sensor_skew();
     t_map(); t_fit();
     t_keys(); t_pad(); t_touch(); t_layout(); t_motion(); t_shake();
