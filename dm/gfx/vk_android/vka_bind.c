@@ -73,6 +73,11 @@ static int refuse(char *why, size_t n, const char *fmt, ...) {
 
 int vka_walk(const vka_bstate *s, int st, const dmsh_vk_entry *e, const dmsh_vk_bind *bs, uint32_t ssbo_align, uint64_t dev_align, vka_read_fn rd, void *ctx,
              vka_res *out, int max, int *uses_pool, char *why, size_t whyn) {
+    return vka_walk_images(NULL, s, st, e, bs, ssbo_align, dev_align, rd, ctx, out, max, uses_pool, why, whyn);
+}
+
+int vka_walk_images(const vka_image_sources *images, const vka_bstate *s, int st, const dmsh_vk_entry *e, const dmsh_vk_bind *bs, uint32_t ssbo_align, uint64_t dev_align, vka_read_fn rd, void *ctx,
+             vka_res *out, int max, int *uses_pool, char *why, size_t whyn) {
     int n = 0;
     if (st < 0 || st >= VKA_NSTAGE) return refuse(why, whyn, "NVN stage %d", st);
     for (unsigned i = 0; i < e->bind_count; i++) {
@@ -128,10 +133,24 @@ int vka_walk(const vka_bstate *s, int st, const dmsh_vk_entry *e, const dmsh_vk_
                 break; }
             case DMSH_VK_KIND_IMG_UBO: {   // the image handle the game keeps in its uniform buffer (Unreal Engine 5 on the Switch 2: c[3]), read at bind time as tex_ubo's
                 int one = b->flags & VKA_IMAGE_UNIFORM_INDEX;
-                uint32_t handle = noslot ? 0 : (uint32_t)ubo_word(s, st, reg, b->off + (one ? 0 : ubo_elem(b, k)), 4, rd, ctx);
+                const vka_image_sources *src = one && images ? &images[i] : NULL;
+                unsigned off = b->off + (one ? 0 : ubo_elem(b, k));
+                if (src && src->count > 1) {
+                    unsigned h = 0;
+                    if (src->count > VKA_IMG_HANDLES_MAX) break;
+                    while (h < src->count && src->elem[h] != k) h++;
+                    if (h == src->count) break;
+                    off = src->off[h];
+                }
+                uint32_t handle = 0;
+                if (src && src->pushed) {
+                    uint64_t addr = noslot ? 0 : ubo_word(s, st, reg, src->push_offset, 8, rd, ctx);
+                    if (!addr || !rd || addr > UINT64_MAX - off - sizeof handle ||
+                        !rd(ctx, addr + off, &handle, sizeof handle)) break;
+                } else if (!noslot) handle = (uint32_t)ubo_word(s, st, reg, off, 4, rd, ctx);
                 unsigned index = handle & 0xfffff;
                 if (index >= cnt) index = cnt - 1;
-                int tid = one && k != index ? 0 : ubo_tex_id(s, handle);
+                int tid = one && !(src && src->count > 1) && k != index ? 0 : ubo_tex_id(s, handle);
                 if (tid) { r.what = VKA_R_IMG; r.tid = tid; }
                 break; }
             case DMSH_VK_KIND_SAMP: case DMSH_VK_KIND_SAMP_TEX: case DMSH_VK_KIND_SAMP_ID: case DMSH_VK_KIND_SAMP_UBO: case DMSH_VK_KIND_SAMP_C2A: {

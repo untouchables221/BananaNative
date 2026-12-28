@@ -1042,35 +1042,73 @@ int vka_shader_fout_retyped(vka_shader *s, uint32_t umask, uint32_t smask) {
 }
 // An older library can leave a storage image array without handles even when its index is constant across the dispatch.
 static void resolve_uniform_images(vka_shader *s, uint32_t *w, size_t nw, int only_lower) {
-    unsigned n = s->e->bind_count, driver = UINT32_MAX;
+    unsigned n = s->e->bind_count, driver = UINT32_MAX, push = UINT32_MAX;
     const dmsh_vk_bind *binds = vka_shlib_binds(s->lib, s->e);
     for (unsigned i = 0; i < n; i++) if (binds[i].kind == DMSH_VK_KIND_DRVCB && !binds[i].reg) driver = binds[i].binding;
-    if (driver == UINT32_MAX) return;
+    for (unsigned i = 0; i < n; i++) if (binds[i].kind == DMSH_VK_KIND_DRVCB && binds[i].reg == DMSH_PUSH_BANK) push = binds[i].binding;
+    if (driver == UINT32_MAX && push == UINT32_MAX) return;
+    // Both compute variants share the host binding table. For storage images the
+    // SPIR-V stays unchanged, so prove the same address and offset in both.
+    // Scalar texel-buffer lowering rewrites a module and remains single-variant.
+    const dmsh_vk_module *alt = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_SHUFFLE_LDS);
+    uint32_t *other = NULL; size_t bytes = 0;
+    vka_spv_c1 c1 = {0}; const vka_spv_c1 *pc1 = NULL;
+    for (unsigned i = 0; i < n; i++) if (binds[i].kind == DMSH_VK_KIND_C1 && s->e->c1_len) {
+        c1.binding = binds[i].binding; c1.data = vka_shlib_c1(s->lib, s->e); c1.size = vka_shlib_c1_size(s->e); pc1 = &c1;
+    }
     for (unsigned i = 0; i < n; i++) {
         const dmsh_vk_bind *im = &binds[i];
         int texel = im->desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
         if (im->kind != DMSH_VK_KIND_IMG || !(im->flags & DMSH_VK_BF_NOSLOT) || im->count < 2 ||
             (!texel && im->desc != VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)) continue;
         if (only_lower && !(s->b[i].flags & VKA_IMAGE_UNIFORM_INDEX)) continue;
+        if (alt && (texel || only_lower)) continue;
         for (unsigned j = 0; j < n; j++) {
-            const dmsh_vk_bind *buf = &binds[j]; unsigned off;
-            if (buf->kind != DMSH_VK_KIND_UBO_PTR || buf->reg < 0 || buf->reg >= DMSH_C0_CS_UBO_SLOTS || buf->count != 1 || (buf->flags & DMSH_VK_BF_RW)) continue;
-            unsigned row = DMSH_C0_CS_UBO / DMSH_C0_ROW + (unsigned)buf->reg;
+            const dmsh_vk_bind *buf = &binds[j]; unsigned off, bank, word;
+            int pushed = buf->kind == DMSH_VK_KIND_SBUF_UBO && buf->reg == DMSH_PUSH_BANK - 3 && !(buf->flags & DMSH_VK_BF_NOSLOT) && !(buf->off & 3) && buf->off + 8 <= DMSH_PUSH_SIZE;   // (vka_bind.c ubo_word: reg PUSH_BANK - 3 reads the push bank)
+            if (pushed) { bank = push; word = buf->off / 4u; }
+            else if (buf->kind == DMSH_VK_KIND_UBO_PTR && buf->reg >= 0 && buf->reg < DMSH_C0_CS_UBO_SLOTS) { bank = driver; word = (DMSH_C0_CS_UBO / DMSH_C0_ROW + (unsigned)buf->reg) * 4u; }
+            else continue;
+            if (bank == UINT32_MAX || buf->count != 1 || (!pushed && (buf->flags & DMSH_VK_BF_RW))) continue;
             if (!s->resolved_binds) {
-                s->resolved_binds = malloc(n * sizeof *s->resolved_binds);
-                if (!s->resolved_binds) return;
+                s->resolved_binds = calloc(n, sizeof *s->resolved_binds);
+                s->image_sources = calloc(n, sizeof *s->image_sources);
+                if (!s->resolved_binds || !s->image_sources) {
+                    free(s->resolved_binds); s->resolved_binds = NULL;
+                    free(s->image_sources); s->image_sources = NULL;
+                    free(other); return;
+                }
                 memcpy(s->resolved_binds, s->b, n * sizeof *s->resolved_binds);
             }
-            if (!vka_spv_uniform_image(w, nw, im->binding, driver, buf->binding, row, s->lib->h->ssbo_align, im->count, texel, &off)) continue;
+            // Several handles (each at its own offset) only in a single-variant module: the module is rewritten, which the other variant would need too
+            unsigned offs[VKA_IMG_HANDLES_MAX] = {0}, els[VKA_IMG_HANDLES_MAX] = {0}; int nh;
+            if (!alt && !texel) nh = vka_spv_uniform_images(w, nw, im->binding, bank, buf->binding, word, s->lib->h->ssbo_align, im->count, 0, pc1, offs, els, VKA_IMG_HANDLES_MAX);
+            else nh = vka_spv_uniform_image(w, nw, im->binding, bank, buf->binding, word, s->lib->h->ssbo_align, im->count, texel, pc1, &offs[0]);
+            if (nh <= 0) continue;
+            off = offs[0];
+            if (alt) {
+                char err[256] = ""; unsigned off2;
+                if (!other) other = lib_words(s->lib, s->e, alt, &bytes, err, sizeof err);
+                if (!other || !vka_spv_uniform_image(other, bytes / 4, im->binding, bank, buf->binding, word,
+                                                     s->lib->h->ssbo_align, im->count, 0, pc1, &off2) || off2 != off) continue;
+            }
             if (only_lower) break;
             dmsh_vk_bind *b = &s->resolved_binds[i];
             b->kind = DMSH_VK_KIND_IMG_UBO; b->reg = buf->reg; b->off = off;
             if (texel) b->count = 1;
             b->flags = (b->flags & ~DMSH_VK_BF_NOSLOT) | DMSH_VK_BF_RW | VKA_IMAGE_UNIFORM_INDEX;
-            VLOG("shader %016llx binding %u: storage %s handle in uniform slot %d at byte %u", (unsigned long long)s->key, b->binding, texel ? "texel buffer" : "image", b->reg, off);
+            vka_image_sources *src = &s->image_sources[i];
+            src->count = (uint8_t)nh;
+            src->pushed = (uint8_t)pushed;
+            src->push_offset = buf->off;
+            for (int h = 0; h < nh; h++) {
+                src->off[h] = (uint16_t)offs[h];
+                src->elem[h] = (uint8_t)els[h];
+            }
             break;
         }
     }
+    free(other);
     if (!only_lower && s->resolved_binds) s->b = s->resolved_binds;
 }
 // A new shader of key from L (not in the table yet)
@@ -1125,6 +1163,7 @@ static vka_shader *sh_settle(uint64_t key, const vka_shlib *tag, uint64_t ch, vk
         pthread_mutex_unlock(&g_mu);
         discard_initial_modules(s);
         if (s->depth_color) vk.vkDestroyShaderModule(V.dev, s->depth_color, NULL);
+        free(s->image_sources);
         free(s->resolved_binds);
         free(s);
         if (own) { vka_shlib_close(own); free(own); }

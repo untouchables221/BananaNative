@@ -299,6 +299,25 @@ static void test_walk(void) {
                   r[0].what == VKA_R_BUF && r[0].addr == (cs ? compute : pixel)), "push address case %d", i);
         }
     }
+    {
+        // Two distinct image handles clamp to the same index in the original module.
+        // The rewritten module assigns them separate elements, leaving the rest null.
+        dmsh_vk_entry entry = {.stage = DMSH_VK_STAGE_CS, .bind_count = 1};
+        dmsh_vk_bind image = {.kind = DMSH_VK_KIND_IMG_UBO, .desc = 3, .count = 4, .reg = DMSH_PUSH_BANK - 3,
+                              .flags = VKA_IMAGE_UNIFORM_INDEX, .off = 16};
+        vka_image_sources src = {.off = {16, 32}, .elem = {3, 1}, .push_offset = 0x28, .count = 2, .pushed = 1};
+        uint64_t base = 0x10040;
+        uint32_t first = 35, second = 36;
+        memcpy(s.push[1] + src.push_offset, &base, 8);
+        memcpy(g_mem + 0x50, &first, 4); memcpy(g_mem + 0x60, &second, 4);
+        for (int variant = 0; variant < 3; variant++) {
+            if (variant == 1) src.count = 1;
+            if (variant == 2) memset(s.push[1] + src.push_offset, 0xff, 8);
+            int got = vka_walk_images(&src, &s, 5, &entry, &image, 64, 64, rd, NULL, r, 32, NULL, why, sizeof why);
+            CHECK(got == 4 && r[0].what == VKA_R_NULL && r[2].what == VKA_R_NULL &&
+                  r[1].tid == (variant ? 0 : 136) && r[3].tid == (variant == 2 ? 0 : 135), "image sources %d", variant);
+        }
+    }
     int n = vka_walk(&s, 1, &e, b, 0, 64, rd, NULL, r, 32, &pool, why, sizeof why);
     CHECK(n == 13, "walk: %d results (%s)", n, why);
     if (n == 13) {

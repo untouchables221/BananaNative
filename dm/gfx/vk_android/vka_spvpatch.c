@@ -2392,14 +2392,42 @@ static int ui_constant(const uint32_t *const *defs, uint32_t n, uint32_t id, uin
     const uint32_t *c = ui_def(defs, n, id, OpConstant, 4);
     return c && c[3] == value;
 }
-static int ui_driver_address(const uint32_t *const *defs, uint32_t n, uint32_t id, unsigned driver, unsigned row) {
+static int ui_driver_address(const uint32_t *const *defs, uint32_t n, uint32_t id, unsigned driver, unsigned word) {
     const uint32_t *ld = ui_def(defs, n, id, OpLoad, 4);
     const uint32_t *ac = ld ? ui_def(defs, n, ld[3], OpAccessChain, 7) : NULL;
     return ac && ac[3] == driver && ui_constant(defs, n, ac[4], 0)
-           && ui_constant(defs, n, ac[5], row) && ui_constant(defs, n, ac[6], 0);
+           && ui_constant(defs, n, ac[5], word / 4) && ui_constant(defs, n, ac[6], word % 4);
+}
+// The layout ui_c1_value reads by, proved from the module: var is a uniform pointer to a block whose member 0 is at byte 0, an array with stride 16 of 4-component
+// 32-bit vectors. Anything else: the variable is not used as constants
+static int ui_c1_layout(const uint32_t *w, size_t nw, uint32_t var) {
+    uint32_t ptr = 0, st = 0, arr = 0, vec = 0, scalar = 0; int off0 = 0, stride = 0;
+    for (size_t i = 5; i < nw; i += w[i] >> 16) { const uint32_t *x = w + i; if ((x[0] & 0xffff) == OpVariable && x[0] >> 16 >= 4 && x[2] == var) ptr = x[1]; }
+    for (size_t i = 5; ptr && i < nw; i += w[i] >> 16) { const uint32_t *x = w + i; if ((x[0] & 0xffff) == OpTypePointer && x[0] >> 16 == 4 && x[1] == ptr) st = x[3]; }
+    for (size_t i = 5; st && i < nw; i += w[i] >> 16) { const uint32_t *x = w + i;
+        if ((x[0] & 0xffff) == OpTypeStruct && x[0] >> 16 >= 3 && x[1] == st) arr = x[2];
+        if ((x[0] & 0xffff) == OpMemberDecorate && x[0] >> 16 == 5 && x[1] == st && x[2] == 0 && x[3] == DecOffset) off0 = x[4] == 0; }
+    for (size_t i = 5; arr && i < nw; i += w[i] >> 16) { const uint32_t *x = w + i;
+        if ((x[0] & 0xffff) == OpTypeArrayL && x[0] >> 16 == 4 && x[1] == arr) vec = x[2];
+        if ((x[0] & 0xffff) == OpDecorate && x[0] >> 16 == 4 && x[1] == arr && x[2] == DecArrayStride) stride = x[3] == 16; }
+    for (size_t i = 5; vec && i < nw; i += w[i] >> 16) { const uint32_t *x = w + i; if ((x[0] & 0xffff) == OpTypeVector && x[0] >> 16 == 4 && x[1] == vec && x[3] == 4) scalar = x[2]; }
+    for (size_t i = 5; scalar && i < nw; i += w[i] >> 16) { const uint32_t *x = w + i; unsigned op = x[0] & 0xffff;
+        if ((op == OpTypeFloat || op == OpTypeInt) && x[0] >> 16 >= 3 && x[1] == scalar) return off0 && stride && x[2] == 32; }
+    return 0;
+}
+// A word of the shader's own constants (c1, vka_spvpatch.h vka_spv_c1): a load of var.member0[row][component], both constant and inside the bytes
+static int ui_c1_value(const uint32_t *const *defs, uint32_t n, uint32_t id, unsigned var, const vka_spv_c1 *c1, uint32_t *value) {
+    const uint32_t *ld = ui_def(defs, n, id, OpLoad, 4);
+    const uint32_t *ac = ld ? ui_def(defs, n, ld[3], OpAccessChain, 7) : NULL;
+    if (!var || !ac || ac[3] != var || !ui_constant(defs, n, ac[4], 0)) return 0;
+    const uint32_t *r = ui_def(defs, n, ac[5], OpConstant, 4), *c = ui_def(defs, n, ac[6], OpConstant, 4);
+    if (!r || !c || c[3] > 3 || r[3] > 4095) return 0;
+    size_t at = (size_t)(r[3] * 4 + c[3]) * 4;
+    if (!c1->data || at + 4 > c1->size) return 0;
+    memcpy(value, c1->data + at, 4); return 1;
 }
 static int ui_offset(const uint32_t *const *defs, uint32_t n, uint32_t id, unsigned glsl,
-                     unsigned drv, unsigned buf, unsigned row, unsigned align, unsigned count, unsigned *offset) {
+                     unsigned drv, unsigned buf, unsigned word, unsigned align, unsigned count, unsigned c1_var, const vka_spv_c1 *c1, unsigned *offset) {
     const uint32_t *min = ui_def(defs, n, id, OpExtInst, 7);
     if (!min || min[3] != glsl || min[4] != UI_UMIN || !ui_constant(defs, n, min[6], count - 1)) return 0;
     const uint32_t *mask = ui_def(defs, n, min[5], UI_AND, 5);
@@ -2412,22 +2440,32 @@ static int ui_offset(const uint32_t *const *defs, uint32_t n, uint32_t id, unsig
     const uint32_t *sub = ui_def(defs, n, shr[3], UI_SUB, 5);
     if (!sub) return 0;
     const uint32_t *base = ui_def(defs, n, sub[4], UI_AND, 5);
-    if (!base || !ui_constant(defs, n, base[4], 0u - align) || !ui_driver_address(defs, n, base[3], drv, row)) return 0;
+    if (!base || !ui_constant(defs, n, base[4], 0u - align) || !ui_driver_address(defs, n, base[3], drv, word)) return 0;
     uint32_t addr = sub[3], delta = 0;
     for (unsigned i = 0; i < 4; i++) {
         const uint32_t *add = ui_def(defs, n, addr, UI_ADD, 5);
         if (!add) break;
         const uint32_t *c = ui_def(defs, n, add[4], OpConstant, 4);
-        if (!c) return 0;
-        delta += c[3]; addr = add[3];
+        uint32_t v;
+        if (c) v = c[3];
+        else if (!c1 || !ui_c1_value(defs, n, add[4], c1_var, c1, &v)) return 0;
+        delta += v; addr = add[3];
     }
-    if (!ui_driver_address(defs, n, addr, drv, row) || delta > UINT16_MAX - 3 || (delta & 3)) return 0;
+    if (!ui_driver_address(defs, n, addr, drv, word) || delta > UINT16_MAX - 3 || (delta & 3)) return 0;
     *offset = delta; return 1;
 }
+// Several handles into one array (vka_spvpatch.h vka_spv_uniform_images): each its own fixed offset in the buffer. The translator clamps every index to count - 1
+// (a handle is a texture ID, larger than the array), so all of them would land on one element: each access chain is given an element of its own instead, an existing
+// 32-bit integer constant below count. Return the chosen element for each handle.
 int vka_spv_uniform_image(uint32_t *w, size_t nw, unsigned image_binding, unsigned driver_binding,
-                          unsigned buffer_binding, unsigned driver_row, unsigned align, unsigned count, int scalar, unsigned *offset) {
-    if (nw < 5 || w[0] != 0x07230203 || w[3] > nw || !align || (align & (align - 1)) || count < 2) return 0;
-    uint32_t n = w[3], image = 0, drv = 0, buf = 0, glsl = 0, seen = 0, ptr = 0;
+                          unsigned buffer_binding, unsigned driver_word, unsigned align, unsigned count, int scalar, const vka_spv_c1 *c1, unsigned *offset) {
+    unsigned elem;
+    return vka_spv_uniform_images(w, nw, image_binding, driver_binding, buffer_binding, driver_word, align, count, scalar, c1, offset, &elem, 1) == 1;
+}
+int vka_spv_uniform_images(uint32_t *w, size_t nw, unsigned image_binding, unsigned driver_binding, unsigned buffer_binding, unsigned driver_word,
+                           unsigned align, unsigned count, int scalar, const vka_spv_c1 *c1, unsigned *offsets, unsigned *elems, unsigned max) {
+    if (nw < 5 || w[0] != 0x07230203 || w[3] > nw || !align || (align & (align - 1)) || count < 2 || !max) return 0;
+    uint32_t n = w[3], image = 0, drv = 0, buf = 0, c1_var = 0, glsl = 0, seen = 0, ptr = 0; unsigned nh = 0;
     const uint32_t **defs = calloc(n, sizeof *defs + 1);
     if (!defs) return 0;
     uint8_t *draw_set = (uint8_t *)(defs + n);
@@ -2448,21 +2486,49 @@ int vka_spv_uniform_image(uint32_t *w, size_t nw, unsigned image_binding, unsign
         if (x[3] == image_binding) image = x[1];
         if (x[3] == driver_binding) drv = x[1];
         if (x[3] == buffer_binding) buf = x[1];
+        if (c1 && x[3] == c1->binding) c1_var = x[1];
     }
     if (!image || !drv || !buf) goto done;
+    if (c1_var && !ui_c1_layout(w, nw, c1_var)) c1_var = 0;
     for (size_t i = 5; i < nw; i += w[i] >> 16) {
         const uint32_t *x = w + i; unsigned op = x[0] & 0xffff, len = x[0] >> 16;
         if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 4 && x[3] == image) {
             unsigned off;
-            if (op != OpAccessChain || len != 5 || !ui_offset(defs, n, x[4], glsl, drv, buf, driver_row, align, count, &off) ||
-                (seen && off != *offset)) goto done;
+            if (op != OpAccessChain || len != 5 || !ui_offset(defs, n, x[4], glsl, drv, buf, driver_word, align, count, c1_var, c1, &off)) goto done;
+            unsigned h = 0; while (h < nh && offsets[h] != off) h++;
+            if (h == nh) { if (nh == max || nh == 32) goto done; offsets[nh++] = off; }
             if (ptr && x[1] != ptr) goto done;
-            ptr = x[1]; seen++; *offset = off;
+            ptr = x[1]; seen++;
             if (x[2] >= n) goto done;
             if (scalar) draw_set[x[2]] = 2;
         }
     }
     if (!seen) goto done;
+    elems[0] = count - 1;   // (one handle: the clamped index, the module unchanged)
+    if (nh > 1) {
+        if (scalar) goto done;
+        uint32_t cid[32] = {0};   // an existing 32-bit integer constant of each value below count
+        uint8_t *is_int = calloc(n, 1);
+        if (!is_int) goto done;
+        for (size_t i = 5; i < nw; i += w[i] >> 16) {
+            const uint32_t *x = w + i; unsigned op = x[0] & 0xffff, len = x[0] >> 16;
+            if (op == OpTypeInt && len == 4 && x[2] == 32 && x[1] < n) is_int[x[1]] = 1;
+            else if (op == OpConstant && len == 4 && x[1] < n && is_int[x[1]] && x[3] < count && x[3] < 32 && !cid[x[3]]) cid[x[3]] = x[2];
+        }
+        free(is_int);
+        unsigned k = 0;
+        for (int v = (int)(count < 32 ? count : 32) - 1; v >= 0 && k < nh; v--) if (cid[v]) elems[k++] = (unsigned)v;
+        if (k < nh) goto done;
+        for (size_t i = 5; i < nw; i += w[i] >> 16) {
+            uint32_t *x = w + i;
+            if ((x[0] & 0xffff) != OpAccessChain || x[0] >> 16 != 5 || x[3] != image) continue;
+            unsigned off = 0;
+            if (!ui_offset(defs, n, x[4], glsl, drv, buf, driver_word, align, count, c1_var, c1, &off)) goto done;   // (proved above: cannot fail)
+            for (unsigned h = 0; h < nh; h++) if (offsets[h] == off) x[4] = cid[elems[h]];
+        }
+        match = (int)nh;
+        goto done;
+    }
     if (scalar) {
         // Only lower a variable whose element pointers are used by loads directly.
         int ptr_declared = 0, variable_seen = 0, in_functions = 0;

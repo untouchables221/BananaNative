@@ -5,8 +5,13 @@
 
 // Match an image-array index loaded from a fixed byte offset of a compute uniform slot exposed as an SSBO.
 // When scalar is set, replace a proven single-element access with a scalar descriptor.
+typedef struct vka_spv_c1_ { unsigned binding; const uint8_t *data; size_t size; } vka_spv_c1;
 int vka_spv_uniform_image(uint32_t *w, size_t nw, unsigned image_binding, unsigned driver_binding,
-                          unsigned buffer_binding, unsigned driver_row, unsigned align, unsigned count, int scalar, unsigned *offset);
+                          unsigned buffer_binding, unsigned driver_word, unsigned align, unsigned count, int scalar, const vka_spv_c1 *c1, unsigned *offset);
+// The same with up to max handles at different offsets (not scalar): offsets[k] and the array element elems[k] its accesses now index, the module rewritten in place when
+// there are two or more (each access given its handle's own element). → the number of handles, 0 when the accesses do not all match
+int vka_spv_uniform_images(uint32_t *w, size_t nw, unsigned image_binding, unsigned driver_binding, unsigned buffer_binding, unsigned driver_word,
+                           unsigned align, unsigned count, int scalar, const vka_spv_c1 *c1, unsigned *offsets, unsigned *elems, unsigned max);
 // Mark dynamic reads of sampled-image/sampler arrays of set 0 selected by binding_bits.
 uint32_t *vka_spv_sampled_nonuniform(const uint32_t *w, size_t nw, uint64_t binding_bits, size_t *out_nw);
 // The vertex module w (nw words) with the vec4 float Input variables at the locations of umask retyped as uvec4 and those of smask as ivec4, every load of them bit-cast back
