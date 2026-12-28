@@ -675,7 +675,37 @@ static void test_stage_capacity(void) {
     CHECK(vka_stage_fits(&e, bs), "sampler pool entries also bypass the walker");
 }
 
+#include "../../gfx/vk_android/vka_sparse_mesh.h"
+static uint64_t mesh_gen;
+static int mesh_hole, mesh_opaque, mesh_remap;
+static uint64_t mesh_current(void) { return mesh_gen; }
+static uint64_t mesh_run(uint64_t addr, uint64_t n, uint64_t *physical) {
+    if (addr < 4096 || addr >= 12288 || (mesh_hole && addr >= 8192)) return 0;
+    *physical = (addr < 8192 ? 0x8000 : 0x2000) + addr % 4096;
+    uint64_t left = 4096 - addr % 4096;
+    return n < left ? n : left;
+}
+static int mesh_read(uint64_t a, uint64_t n, void *dst) {
+    if (mesh_opaque && a < 0x8000) return 0;
+    if (mesh_remap) mesh_gen++;
+    if (dst) memset(dst, a >= 0x8000 ? 1 : 2, n);
+    return 1;
+}
+static void test_mesh_copy(void) {
+    unsigned char bytes[6] = {0};
+#define COPY(a,n,d) vka_mesh_copy(a,n,d,0,mesh_current,mesh_run,mesh_read)
+    CHECK(COPY(8190, 5, NULL), "mesh preflight");
+    CHECK(COPY(8190, 5, bytes) && !memcmp(bytes, (unsigned char[]){1,1,2,2,2,0}, 6), "split mesh");
+    CHECK(!COPY(UINT64_MAX-1, 3, bytes) && !COPY(8192, 0, bytes), "invalid ranges");
+    mesh_hole = 1; CHECK(!COPY(8190, 5, bytes), "sparse hole"); mesh_hole = 0;
+    mesh_opaque = 1; CHECK(!COPY(8190, 5, NULL), "unknown GPU writes"); mesh_opaque = 0;
+    mesh_remap = 1; CHECK(!COPY(8190, 5, bytes), "remapped during copy"); mesh_remap = 0;
+    CHECK(!COPY(8190, 5, bytes), "stale generation");
+#undef COPY
+}
+
 int main(void) {
+    test_mesh_copy();
     test_shuffle_variant();
     test_stage_capacity();
     test_copied_uniform();

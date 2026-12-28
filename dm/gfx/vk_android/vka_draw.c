@@ -7,6 +7,7 @@
 // stage, or of an indirect draw, it is not (logged once)
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_sparse_mesh.h"
 #include "vka_quad_strip.h"
 #include "vka_tess.h"
 #include "vka_psosync.h"
@@ -2266,6 +2267,30 @@ static void vb_set(uint32_t slot, VkBuffer b, VkDeviceSize o, VkDeviceSize sz, u
     rb[*nn] = b; ro[*nn] = o; rs[*nn] = sz; (*nn)++;
 }
 uint64_t nvn_sparse_gen(void);
+uint64_t nvn_sparse_run(uint64_t addr, uint64_t len, uint64_t *physical);
+
+static int mesh_bytes(uint64_t physical, uint64_t n, void *dst) {
+    if (!vka_tex_gw_read(physical, n, dst)) return 0;
+    if (dst && UB.n) ub_apply(physical, dst, n);
+    return 1;
+}
+
+// Only direct, known-size mesh inputs. Never bind a CPU copy as a writable
+// descriptor or infer an indirect draw's index count from its first page.
+static int mesh_gather(uint64_t addr, uint64_t size, VkBuffer *buf, VkDeviceSize *off) {
+    static uint64_t fence, used;
+    const uint64_t budget = 64ull << 20;
+    uint64_t cur = vka_exec_cur_fence(), gen = nvn_sparse_gen();
+    if (cur != fence) { fence = cur; used = 0; }
+    if (size > budget - used || !vka_mesh_copy(addr, size, NULL, gen, nvn_sparse_gen, nvn_sparse_run, mesh_bytes)) return 0;
+    vka_span scratch;
+    if (!vka_scratch(size, 16, &scratch)) return 0;
+    used += size;
+    if (!vka_mesh_copy(addr, size, scratch.ptr, gen, nvn_sparse_gen, nvn_sparse_run, mesh_bytes)) return 0;
+    if (UB.n) ub_apply(addr, scratch.ptr, size);
+    *buf = scratch.buf; *off = scratch.off;
+    return 1;
+}
 // Replay thread only. Keep complete bindings, leaving partial and implicit-size
 // requests on the usual placement path. Sample generations before any placement.
 static uint64_t vertex_run(unsigned st, uint64_t addr, uint64_t size, VkBuffer *buf, VkDeviceSize *off) {
@@ -2286,7 +2311,8 @@ static uint64_t vertex_run(unsigned st, uint64_t addr, uint64_t size, VkBuffer *
     if (size && run == size) *last = (binding){addr, size, sg, vp, *buf, *off};
     return run;
 }
-static void vin_bind(const vka_dstate *d) {
+static int vin_bind(const vka_dstate *d) {
+    int reusable = 1;
     if (!VB.valid) memset(&VB, 0, sizeof VB);
     // The vertex input state too only when it changed (it was set every draw: up to 65 descriptions copied into the encoder's ring and the driver), and again after
     // every pipeline bind: Vulkan keeps dynamic vertex input across vkCmdBindPipeline, but drivers have lost it there before (hardening; the buffers stay filtered)
@@ -2300,12 +2326,17 @@ static void vin_bind(const vka_dstate *d) {
         VkBuffer b = g_zero.buf; VkDeviceSize o = g_zero.off, sz = 65536;
         uint64_t addr = d->vbuf[st].address, size = d->vbuf[st].size;
         if (addr) { VkBuffer cb; VkDeviceSize co; uint64_t run = vertex_run(st, addr, size, &cb, &co);
+                    if (run < size) {
+                        reusable = 0;  // a copy is a snapshot, even when the virtual mapping has not changed
+                        if (mesh_gather(addr, size, &cb, &co)) run = size;
+                    }
                     if (run) { b = cb; o = co; sz = run; } else VRED_ONCE("vertex stream at %#llx is not in placed guest RAM: it reads zeros", (unsigned long long)addr); }
         vb_set(st, b, o, sz, &n0, &nn, rb, ro, rs);
     }
     if (VI.zero) vb_set(VI.zb, g_vdef.buf, g_vdef.off, VKA_VDEF_SIZE, &n0, &nn, rb, ro, rs);
     if (nn) vk.vkCmdBindVertexBuffers2(g_cb, n0, nn, rb, ro, rs, NULL);
     VB.valid = 1;
+    return reusable;
 }
 // The vertex input unchanged since the last draw (DM_VK_VIN_SKIP, live from the next submission, default 1; 0: built and compared every draw, as before). With vertex input
 // dynamic state the descriptions (VI) are a function of the vertex shader and the attribute and stream records alone (vin_build), so a draw with the same shader and no
@@ -2323,8 +2354,8 @@ static void vin_build_kept(const vka_dstate *d, const vka_shader *vs, vka_gkey *
 static void vin_bind_kept(const vka_dstate *d) {
     uint64_t mg = vka_mem_gen(), vp = nvn_sparse_gen();
     if (g_vin_skip && V.vin_dyn && g_vb_filter && VB.valid && !VB.vin_stale && VBC.valid && VBC.ser == g_vi_ser && VBC.s_vbuf == d->s_vbuf && VBC.mg == mg && VBC.vp == vp) { g_vb_kept++; return; }
-    vin_bind(d); g_vb_bound++;
-    VBC.valid = 1; VBC.ser = g_vi_ser; VBC.s_vbuf = d->s_vbuf; VBC.mg = mg; VBC.vp = vp;
+    VBC.valid = vin_bind(d); g_vb_bound++;
+    VBC.ser = g_vi_ser; VBC.s_vbuf = d->s_vbuf; VBC.mg = mg; VBC.vp = vp;
 }
 
 // The guest indices of an indexed draw as 32-bit values (the CPU's view): for primitives Vulkan has no topology for and 8-bit indices on a device without them
@@ -3702,7 +3733,13 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             vin_bind(d); VBC.valid = 0;
             if (!sets_push(&lay, VK_PIPELINE_BIND_POINT_GRAPHICS, 0)) { g_skipped++; return; }
             ijoin = 0; ib = i_ib; io = i_io; it = i_it;
-        } else if (!addr_need(di->ibuf, ind ? isz : isz * (uint64_t)(di->count > 0 ? di->count : 1), &ib, &io, "an index buffer") || io % isz) SKIPD(VKS_GUESTMEM, "index buffer at %#llx is not in placed guest RAM: skipped", (unsigned long long)di->ibuf);
+        } else {
+            uint64_t bytes = ind ? isz : isz * (uint64_t)(di->count > 0 ? di->count : 1);
+            if (!addr_need(di->ibuf, bytes, &ib, &io, "an index buffer") &&
+                (ind || di->count <= 0 || !mesh_gather(di->ibuf, bytes, &ib, &io)))
+                SKIPD(VKS_GUESTMEM, "index buffer at %#llx is not in placed guest RAM: skipped", (unsigned long long)di->ibuf);
+            if (io % isz) SKIPD(VKS_GUESTMEM, "unaligned index buffer at %#llx: skipped", (unsigned long long)di->ibuf);
+        }
         ib_bind(ib, io, it);
         if (ind) { VkBuffer b, cb; VkDeviceSize o, co; if (ind_peek(sh, ind, mdi, mdi_n, mdi_st, 1)) { g_skipped++; return; }
                    if (mdi_n) { if (mdi_ranges(ind, mdi, mdi_n, mdi_st, 20, &b, &o, &cb, &co)) vk.vkCmdDrawIndexedIndirectCount(g_cb, b, o, cb, co, mdi_n, mdi_st); else mdi_cpu(1, ind, mdi, mdi_n, mdi_st); }
