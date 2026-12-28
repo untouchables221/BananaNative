@@ -36,9 +36,10 @@
 #define DMSH_C0_CS_UBO_SLOTS 16          // uniform slots of that table
 
 // NVN2 push constants (nvnCommandBufferPushGraphicsConstants / PushComputeConstants): the bytes the game pushes, read by its shaders as c[24] (the translator maps NVN2
-// compute's c0 push region there); one block for the graphics stages, one for compute
+// compute's c0 push region there); separate graphics and compute segments, each indexed by block
 #define DMSH_PUSH_BANK 24
-#define DMSH_PUSH_SIZE 0x100             // bytes of a block
+#define DMSH_PUSH_BLOCK 0x100            // bytes addressed within one bank
+#define DMSH_PUSH_SIZE 0x200             // blocks 0 and 1 of one segment
 #define DMSH_C0_POINT_SIZE 0x610         // graphics stages: the largest point size, to which GLSLC clamps a shader-written gl_PointSize (Super Mario Odyssey's point sprites)
 #define DMSH_C0_SAMPLE_TABLE 0x620       // pixel stage: GLSLC's sample position table, one byte per (pixel of the location grid, sample): x and y in 1/16 pixel, low and high nibble
 #define DMSH_C0_SAMPLE_BYTES 16          // bytes of that table

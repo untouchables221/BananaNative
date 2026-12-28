@@ -8,6 +8,7 @@
 #include "../../gfx/vk_android/vka_gml.h"
 typedef unsigned treg_ent;   // a serial is enough to check registration identity
 #include "../../gfx/vk_android/vka_treg.h"
+#include "../../gfx/nvn/nvn_push.h"
 #include "../../gfx/nvn/dmsh_chain.h"
 #include "../../gfx/nvn/dmsh_chain_vk.h"
 #include <stdio.h>
@@ -425,6 +426,18 @@ static void test_walk(void) {
     memcpy(&w, d + DMSH_C2_SAMP + 40, 4); CHECK(w == 11u << 20, "c2 sampler slot 5");
     vka_drv_fill(&s, 1, 2, 1, d); memcpy(&w, d + DMSH_C2_TEX + 8, 4); CHECK(w == (7 | 3u << 20), "c2 of a pool reader holds the game's own IDs: %#x", w);
     s.push[0][4] = 0x5a; vka_drv_fill(&s, 0, DMSH_PUSH_BANK, 0, d); CHECK(d[4] == 0x5a && vka_drv_size(DMSH_PUSH_BANK) == DMSH_PUSH_SIZE, "push block");
+    int second = nvn_push_offset(1, 4, 1);
+    CHECK(second == DMSH_PUSH_BLOCK + 4 && nvn_push_offset(0, 4, 1) == 4, "push block bases");
+    CHECK(nvn_push_offset(1, DMSH_PUSH_BLOCK - 1, 1) == DMSH_PUSH_SIZE - 1, "last push byte");
+    CHECK(nvn_push_offset(0, DMSH_PUSH_BLOCK - 1, 2) < 0 && nvn_push_offset(2, 0, 1) < 0, "push bounds");
+    CHECK(nvn_push_offset(0, UINT64_MAX, 2) < 0 && nvn_push_offset(1, 2, UINT64_MAX) < 0, "push overflow");
+    if (second >= 0 && second < DMSH_PUSH_SIZE) {
+        s.push[0][second] = 0x62; s.push[1][4] = 0x73;
+        vka_drv_fill(&s, 1, DMSH_PUSH_BANK, 0, d);
+        CHECK(d[4] == 0x5a && d[second] == 0x62, "graphics blocks do not alias");
+        vka_drv_fill(&s, 5, DMSH_PUSH_BANK, 0, d);
+        CHECK(d[4] == 0x73 && d[second] == 0, "compute has its own segment");
+    }
     static uint8_t sup[65536]; vka_support_fill(sup, sizeof sup); float one; memcpy(&one, sup + 192 + 16 * 72, 4); CHECK(one == 1.0f && sup[0] == 0, "support buffer");
     CHECK(vka_vk_stage(1) == DMSH_VK_STAGE_FS && vka_vk_stage(2) == DMSH_VK_STAGE_GS && vka_nvn_stage(DMSH_VK_STAGE_TCS) == 3 && vka_nvn_stage(vka_vk_stage(4)) == 4, "stage maps");
     CHECK(vka_vk_stage(6) == DMSH_VK_STAGE_TS && vka_vk_stage(7) == DMSH_VK_STAGE_MS && vka_nvn_stage(DMSH_VK_STAGE_TS) == 6 && vka_nvn_stage(DMSH_VK_STAGE_MS) == 7
