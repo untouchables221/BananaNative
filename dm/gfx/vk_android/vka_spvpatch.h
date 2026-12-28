@@ -110,3 +110,6 @@ uint32_t *vka_spv_reduction_barriers(const uint32_t *w, size_t nw, size_t *out_n
 // The module's set 0 texel buffers read, written and measured past the elements their views start early by, a count per binding in the uniform block uvec4[16] at set 0
 // `binding` (the word of buffer binding b at b % 64): the accesses rewritten (*out malloc'd, *out_nw words), 0 with *out NULL when there is none, -1 with the reason in err
 int vka_spv_tbuf_skip(const uint32_t *w, size_t nw, uint32_t binding, uint32_t **out, size_t *out_nw, char *err, size_t errn);
+
+// Specialise individual constant-indexed storage image elements.
+uint32_t *vka_spv_img_elem_retype(const uint32_t *w, size_t nw, uint32_t binding, uint32_t uelems, uint32_t selems, size_t *out_nw, char *err, size_t errn);

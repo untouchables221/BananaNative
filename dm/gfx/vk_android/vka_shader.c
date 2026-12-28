@@ -912,7 +912,21 @@ VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t sma
     size_t nb = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
     if (w && s->resolved_binds) resolve_uniform_images(s, w, nb / 4, 1);
     if (w) prep_words(s->e, s->key, &w, &nb);
-    size_t on = 0; uint32_t *o = w ? vka_spv_img_retype(w, nb / 4, 0, umask, smask, &on, err, sizeof err) : NULL;   // (compute: stage 0's binding range)
+    // A binding bit in both masks: that storage image array's elements are retyped one by one, bits 32-63 the uint / int elements, the rest of bits 0-31 the bindings
+    // retyped whole (vka_draw.c cs_pipe)
+    uint64_t both = umask & smask, wu = umask, ws = smask; uint32_t ue = 0, se = 0, eb = UINT32_MAX;
+    if (both) {
+        eb = (uint32_t)__builtin_ctzll(both);
+        ue = (uint32_t)(umask >> 32); se = (uint32_t)(smask >> 32); wu = umask & 0xffffffffull & ~both; ws = smask & 0xffffffffull & ~both;
+        if ((both & (both - 1)) || eb >= 32 || !(ue | se)) { snprintf(err, sizeof err, "bad element masks"); free(w); w = NULL; }
+    }
+    size_t on = 0; uint32_t *o = NULL;
+    if (w && (wu | ws)) o = vka_spv_img_retype(w, nb / 4, 0, wu, ws, &on, err, sizeof err);   // (compute: stage 0's binding range)
+    else if (w) { o = w; on = nb / 4; w = NULL; }
+    if (o && (ue | se)) {
+        size_t en = 0; uint32_t *e2 = vka_spv_img_elem_retype(o, on, eb, ue, se, &en, err, sizeof err);
+        free(o); o = e2; on = en;
+    }
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } }
     free(w); free(o);

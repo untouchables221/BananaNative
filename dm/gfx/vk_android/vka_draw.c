@@ -3757,23 +3757,41 @@ int vka_is_ndve_key(uint64_t k) {
 // (Orbitals: Unreal's Niagara draw-argument compute 742f0130cd7af9e4 read a particle count of 75 from its RWBuffer<uint> as 0x37160000, 75 x 2^-23, and wrote that as the
 // instance count of an indexed indirect draw: 924 million quads, a GPU timeout seconds into the first area)
 static VkPipeline cs_pipe(vka_shader *cs, const vka_layout *lay, int may_skip) {
-    uint64_t um = 0, sm = 0, fm = 0; vka_res *r = g_wk.r[5];
+    // The masks: bit b, a binding retyped whole. Elements of one storage image array whose elements are named by constants (the shader's handles read from a buffer, each
+    // at its own element, vka_shader.c resolve_uniform_images) are retyped one by one (vka_spv_img_elem_retype): then the array's binding bit (below 32) is set in both
+    // masks, which a whole binding never is, and bits 32-63 are the uint / int elements (the other bindings retyped whole are then below 32). The Witcher 3's ambient
+    // occlusion writes an R8_UINT and an R8 image through one array
+    uint64_t um = 0, sm = 0, fm = 0, em = 0; vka_res *r = g_wk.r[5]; uint32_t eu = 0, es = 0, eb = UINT32_MAX;
     if (VKA_ENV("DM_VK_IMG_RETYPE", 1)) {
+        for (unsigned i = 0; i < cs->e->bind_count; i++) if (cs->b[i].kind == DMSH_VK_KIND_IMG_UBO && cs->image_sources && cs->image_sources[i].count > 1 && cs->b[i].binding < 64) em |= 1ull << cs->b[i].binding;
         for (int i = 0; i < g_wk.n[5]; i++) {
             int img = r[i].what == VKA_R_IMG && (r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE || r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER);
             int tex = r[i].what == VKA_R_TEX && (r[i].desc == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER || r[i].desc == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
                                                  || r[i].desc == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);   // (a texture: its fetches and samples)
             if (!(img || tex) || r[i].binding >= 64 || (r[i].dim & (DMSH_VK_DIM_SINT | DMSH_VK_DIM_UINT))) continue;
             int c = r[i].tid ? vka_tex_id_class_rec(r[i].tid) : 0; uint64_t bit = 1ull << r[i].binding;
+            if (img && (em >> r[i].binding & 1) && r[i].elem < 32) {   // an element of a constant-indexed array
+                if (c && eb != UINT32_MAX && eb != r[i].binding) eb = UINT32_MAX - 1;   // (integer elements in two arrays: neither retyped)
+                else if (c) { eb = r[i].binding; if (c == 1) eu |= 1u << r[i].elem; else es |= 1u << r[i].elem; }
+                continue;
+            }
             if (r[i].elem) c = 0;   // (an array binding keeps its float type)
             if (c == 1) um |= bit; else if (c == 2) sm |= bit; else fm |= bit;
         }
         uint64_t mixed = (um & sm) | ((um | sm) & fm); um &= ~mixed; sm &= ~mixed;   // (an array binding with elements of more than one class keeps its float type)
+        uint64_t whole = um | sm;
+        if (eb < 32 && !(whole >> 32) && !(whole >> eb & 1)) { um |= (uint64_t)eu << 32 | 1ull << eb; sm |= (uint64_t)es << 32 | 1ull << eb; }
+        else eb = UINT32_MAX;
     }
     if (um | sm) {
         VkPipeline q = vka_cs_pipeline_img(cs, lay, um, sm, may_skip);
         if (q) {
-            for (int i = 0; i < g_wk.n[5]; i++) if ((r[i].what == VKA_R_IMG || r[i].what == VKA_R_TEX) && r[i].binding < 64 && ((um | sm) >> r[i].binding & 1)) r[i].dim |= um >> r[i].binding & 1 ? DMSH_VK_DIM_UINT : DMSH_VK_DIM_SINT;
+            uint64_t wu = eb < 32 ? um & 0xffffffffull & ~(1ull << eb) : um, ws = eb < 32 ? sm & 0xffffffffull & ~(1ull << eb) : sm;
+            for (int i = 0; i < g_wk.n[5]; i++) {
+                if (!(r[i].what == VKA_R_IMG || r[i].what == VKA_R_TEX) || r[i].binding >= 64) continue;
+                if (r[i].binding == eb) { if (r[i].what == VKA_R_IMG && r[i].elem < 32 && (eu | es) >> r[i].elem & 1) r[i].dim |= eu >> r[i].elem & 1 ? DMSH_VK_DIM_UINT : DMSH_VK_DIM_SINT; }
+                else if ((wu | ws) >> r[i].binding & 1) r[i].dim |= wu >> r[i].binding & 1 ? DMSH_VK_DIM_UINT : DMSH_VK_DIM_SINT;
+            }
             return q;
         }
         if (vka_pso_wait) return VK_NULL_HANDLE;   // being made in the background: the dispatch skipped, not run with the base pipeline

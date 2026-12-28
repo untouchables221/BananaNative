@@ -782,6 +782,152 @@ fail:
 #undef FAIL
 }
 
+// Elements of one storage image array retyped for the integer images bound there (vka_shader.c vka_shader_img_module): an array whose elements are indexed by constants
+// (vka_spv_uniform_images gives each handle its own) can hold images of different classes, and a type is the array's, so vka_spv_img_retype leaves it float. Here each
+// element of uelems / selems is reached through a second variable of the same set and binding (descriptor aliasing, which Vulkan allows when every variable used is
+// compatible with the descriptor it reads) whose image type is the uint / int twin: those elements' access chains and loads move to it, their writes are the bit-casts of
+// the float texels and their reads are bit-cast back, as vka_spv_img_retype does for a whole binding. The Witcher 3's ambient occlusion keeps an R8_UINT
+// history beside an R8 image in one array: written through the float type, its integers (bit-cast to denormal floats) were stored as 0 and the occlusion read full
+
+uint32_t *vka_spv_img_elem_retype(const uint32_t *w, size_t nw, uint32_t binding, uint32_t uelems, uint32_t selems, size_t *out_nw, char *err, size_t errn) {
+#define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
+    uint32_t *cls = NULL, *bind = NULL, *set = NULL, *ty = NULL, *rt = NULL, *ptee = NULL, *aelem = NULL, *alen = NULL, *cval = NULL; uint8_t *isc = NULL; vec_t o = {0};
+    if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
+    uint32_t bound = w[3];
+    if (!bound || bound > 0x3fffff) { snprintf(err, errn, "invalid id bound"); return NULL; }
+    if (!(uelems | selems) || (uelems & selems)) { snprintf(err, errn, "no element, or an element both uint and int"); return NULL; }
+    if (!(cls = calloc(bound, 4)) || !(bind = calloc(bound, 4)) || !(set = calloc(bound, 4)) || !(ty = calloc(bound, 4)) || !(rt = calloc(bound, 4)) || !(ptee = calloc(bound, 4))
+        || !(aelem = calloc(bound, 4)) || !(alen = calloc(bound, 4)) || !(cval = calloc(bound, 4)) || !(isc = calloc(bound, 1))) FAIL("out of memory");
+    for (uint32_t i = 0; i < bound; i++) bind[i] = set[i] = ~0u;
+    enum { MAXIMG = 16, MAXDEC = 8, OpTypeArray = 28 };
+    struct { uint32_t f[7]; } img[MAXIMG]; uint32_t img_id[MAXIMG]; int nimg = 0;
+    uint32_t t_f32 = 0, t_int[2] = {0}, t_ivec[2][5] = {{0}};
+    size_t first_fn = nw, first_dec = nw;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || i + len > nw) FAIL("bad instruction at word %zu", i);
+        if (op == OpDecorate && len >= 3 && first_dec == nw) first_dec = i;
+        if (op == OpDecorate && len >= 4 && w[i + 1] < bound) { if (w[i + 2] == DecBinding) bind[w[i + 1]] = w[i + 3]; else if (w[i + 2] == DecDescriptorSet) set[w[i + 1]] = w[i + 3]; }
+        else if (op == OpTypeFloat && len >= 3 && w[i + 2] == 32 && w[i + 1] < bound) { t_f32 = w[i + 1]; ty[t_f32] = 1; }
+        else if (op == OpTypeInt && len >= 4 && w[i + 2] == 32) t_int[w[i + 3] ? 1 : 0] = w[i + 1];
+        else if (op == OpTypeVector && len >= 4 && w[i + 3] >= 2 && w[i + 3] <= 4 && w[i + 1] < bound) {
+            if (w[i + 2] == t_f32 && t_f32) ty[w[i + 1]] = w[i + 3];
+            for (int c = 0; c < 2; c++) if (w[i + 2] == t_int[c] && t_int[c]) t_ivec[c][w[i + 3]] = w[i + 1];
+        }
+        else if (op == OpTypeImage && len >= 9 && w[i + 1] < bound) { if (nimg == MAXIMG) FAIL("more than %d image types", MAXIMG); img_id[nimg] = w[i + 1]; memcpy(img[nimg].f, w + i + 2, 7 * 4); nimg++; }
+        else if (op == OpTypeArray && len == 4 && w[i + 1] < bound) { aelem[w[i + 1]] = w[i + 2]; alen[w[i + 1]] = w[i + 3]; }
+        else if (op == OpTypePointer && len >= 4 && w[i + 2] == SCUniformConstant && w[i + 1] < bound) ptee[w[i + 1]] = w[i + 3];
+        else if (op == OpConstant && len == 4 && w[i + 2] < bound && w[i + 1] && (w[i + 1] == t_int[0] || w[i + 1] == t_int[1])) { isc[w[i + 2]] = 1; cval[w[i + 2]] = w[i + 3]; }
+        else if (op == OpFunction && first_fn == nw) first_fn = i;
+        if ((i >= first_fn || op == OpConstant || op == OpConstantComposite || op == OpConstantNull || op == OpUndef) && len >= 3 && w[i + 1] < bound && w[i + 2] < bound
+            && op != OpStore && op != OpImageWrite && op != OpDecorate && op != OpName && op != OpFunction) rt[w[i + 2]] = w[i + 1];
+        i += len;
+    }
+    for (int c = 0; c < 2; c++) t_ivec[c][1] = t_int[c];
+    // The array variable: set 0 at binding, a pointer to an array of a float storage image of unknown format
+    uint32_t var = 0, arr = 0, m = 0;
+    for (size_t i = 5; i < first_fn; i += w[i] >> 16)
+        if ((w[i] & 0xffff) == OpVariable && w[i] >> 16 >= 4 && w[i + 3] == SCUniformConstant && w[i + 2] < bound && w[i + 1] < bound && set[w[i + 2]] == 0 && bind[w[i + 2]] == binding) {
+            var = w[i + 2]; arr = ptee[w[i + 1]];
+        }
+    if (!var || !arr || arr >= bound || !aelem[arr]) FAIL("binding %u is not an array variable", binding);
+    while ((int)m < nimg && img_id[m] != aelem[arr]) m++;
+    if ((int)m == nimg) FAIL("binding %u is not an array of images", binding);
+    if (img[m].f[0] != t_f32 || img[m].f[5] != 2 || img[m].f[6] != 0) FAIL("binding %u is not an array of float storage images of unknown format", binding);
+    const uint32_t *vdec[MAXDEC]; int nvdec = 0;
+    for (size_t i = 5; i < first_fn; i += w[i] >> 16)
+        if ((w[i] & 0xffff) == OpDecorate && w[i] >> 16 >= 3 && w[i + 1] == var) { if (nvdec == MAXDEC) FAIL("too many decorations"); vdec[nvdec++] = w + i; }
+    // New ids per class needed: the integer types the module lacks, the twin image type, an array of it, pointers to both, the aliasing variable
+    uint32_t nb = bound, mk_t[2][5] = {{0}}, need[2] = {uelems != 0, selems != 0};
+    uint32_t twin[2] = {0}, mk_twin[2] = {0}, tarr[2] = {0}, mk_tarr[2] = {0}, parr[2] = {0}, mk_parr[2] = {0}, pimg[2] = {0}, mk_pimg[2] = {0}, nvar[2] = {0};
+    for (int c = 0; c < 2; c++) {
+        if (!need[c]) continue;
+        for (int n = 1; n <= 4; n++) if (!t_ivec[c][n]) t_ivec[c][n] = mk_t[c][n] = nb++;
+        for (int j = 0; j < nimg && !twin[c]; j++) if (img[j].f[0] == t_int[c] && t_int[c] && !memcmp(img[j].f + 1, img[m].f + 1, 6 * 4)) twin[c] = img_id[j];
+        if (!twin[c]) twin[c] = mk_twin[c] = nb++;
+        for (uint32_t x = 0; x < bound && !mk_twin[c] && !tarr[c]; x++) if (aelem[x] == twin[c] && alen[x] == alen[arr]) tarr[c] = x;
+        if (!tarr[c]) tarr[c] = mk_tarr[c] = nb++;
+        for (uint32_t p = 0; p < bound && !mk_tarr[c] && !parr[c]; p++) if (ptee[p] == tarr[c]) parr[c] = p;
+        if (!parr[c]) parr[c] = mk_parr[c] = nb++;
+        for (uint32_t p = 0; p < bound && !mk_twin[c] && !pimg[c]; p++) if (ptee[p] == twin[c]) pimg[c] = p;
+        if (!pimg[c]) pimg[c] = mk_pimg[c] = nb++;
+        nvar[c] = nb++;
+    }
+    // Pass 2: copy, moving the elements' accesses to the aliasing variables
+    uint32_t moved = 0;
+    if (!put_n(&o, w, 5)) FAIL("out of memory");
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16; const uint32_t *in = w + i;
+        if (i == first_dec)
+            for (int c = 0; c < 2; c++) if (need[c]) for (int d = 0; d < nvdec; d++) {
+                if (!put_n(&o, vdec[d], vdec[d][0] >> 16)) FAIL("out of memory");
+                o.w[o.n - (vdec[d][0] >> 16) + 1] = nvar[c];
+            }
+        if (i == first_fn)
+            for (int c = 0; c < 2; c++) {
+                if (!need[c]) continue;
+                if (mk_t[c][1]) { uint32_t x[4] = {4u << 16 | OpTypeInt, mk_t[c][1], 32, (uint32_t)c}; if (!put_n(&o, x, 4)) FAIL("out of memory"); }
+                for (int n = 2; n <= 4; n++) if (mk_t[c][n]) { uint32_t x[4] = {4u << 16 | OpTypeVector, mk_t[c][n], t_ivec[c][1], (uint32_t)n}; if (!put_n(&o, x, 4)) FAIL("out of memory"); }
+                if (mk_twin[c]) { uint32_t x[9] = {9u << 16 | OpTypeImage, mk_twin[c], t_ivec[c][1]}; memcpy(x + 3, img[m].f + 1, 6 * 4); if (!put_n(&o, x, 9)) FAIL("out of memory"); }
+                if (mk_tarr[c]) { uint32_t x[4] = {4u << 16 | OpTypeArray, mk_tarr[c], twin[c], alen[arr]}; if (!put_n(&o, x, 4)) FAIL("out of memory"); }
+                if (mk_parr[c]) { uint32_t x[4] = {4u << 16 | OpTypePointer, mk_parr[c], SCUniformConstant, tarr[c]}; if (!put_n(&o, x, 4)) FAIL("out of memory"); }
+                if (mk_pimg[c]) { uint32_t x[4] = {4u << 16 | OpTypePointer, mk_pimg[c], SCUniformConstant, twin[c]}; if (!put_n(&o, x, 4)) FAIL("out of memory"); }
+                uint32_t x[4] = {4u << 16 | OpVariable, parr[c], nvar[c], SCUniformConstant}; if (!put_n(&o, x, 4)) FAIL("out of memory");
+            }
+        if (op == OpEntryPoint) {   // (an interface list names every global it uses from SPIR-V 1.4: the aliases with the array)
+            int has = 0; for (uint32_t k = 3; k < len; k++) if (w[i + k] == var) has = 1;
+            uint32_t add = has ? need[0] + need[1] : 0, head = o.n;
+            if (!put_n(&o, in, len)) FAIL("out of memory");
+            for (int c = 0; c < 2 && add; c++) if (need[c] && !put_n(&o, &nvar[c], 1)) FAIL("out of memory");
+            o.w[head] = (len + add) << 16 | OpEntryPoint;
+            i += len; continue;
+        }
+        if (op == OpAccessChain && len == 5 && w[i + 3] == var && w[i + 4] < bound && isc[w[i + 4]] && cval[w[i + 4]] < 32 && ((uelems | selems) >> cval[w[i + 4]] & 1) && w[i + 2] < bound) {
+            int c = uelems >> cval[w[i + 4]] & 1 ? 0 : 1;
+            if (!put_n(&o, in, len)) FAIL("out of memory");
+            o.w[o.n - len + 1] = pimg[c]; o.w[o.n - len + 3] = nvar[c];
+            cls[w[i + 2]] = (uint32_t)(c + 1) | 16; moved |= 1u << cval[w[i + 4]];
+            i += len; continue;
+        }
+        if (op == OpLoad && len >= 4 && w[i + 3] < bound && (cls[w[i + 3]] & 16) && w[i + 2] < bound) {
+            uint32_t c = (cls[w[i + 3]] & 3) - 1;
+            cls[w[i + 2]] = c + 1;
+            if (!put_n(&o, in, len)) FAIL("out of memory");
+            o.w[o.n - len + 1] = twin[c];
+            i += len; continue;
+        }
+        if (texel_read_op(op) && len >= 5 && w[i + 3] < bound && cls[w[i + 3]] && !(cls[w[i + 3]] & 16)) {
+            uint32_t c = (cls[w[i + 3]] & 3) - 1, ft = w[i + 1], r = w[i + 2], n = ft < bound ? ty[ft] : 0, tmp = nb++;
+            if (!n) FAIL("a read of a retyped image into a non-float type %u", ft);
+            if (!put_n(&o, in, len)) FAIL("out of memory");
+            o.w[o.n - len + 1] = t_ivec[c][n]; o.w[o.n - len + 2] = tmp;
+            uint32_t x[4] = {4u << 16 | OpBitcast, ft, r, tmp}; if (!put_n(&o, x, 4)) FAIL("out of memory");
+            i += len; continue;
+        }
+        if (op == OpImageWrite && len >= 4 && w[i + 1] < bound && cls[w[i + 1]] && !(cls[w[i + 1]] & 16)) {
+            uint32_t c = (cls[w[i + 1]] & 3) - 1, tx = w[i + 3], ft = tx < bound ? rt[tx] : 0, n = ft && ft < bound ? ty[ft] : 0, tmp = nb++;
+            if (!n) FAIL("a write of a non-float texel (id %u) into a retyped image", tx);
+            uint32_t x[4] = {4u << 16 | OpBitcast, t_ivec[c][n], tmp, tx}; if (!put_n(&o, x, 4)) FAIL("out of memory");
+            if (!put_n(&o, in, len)) FAIL("out of memory");
+            o.w[o.n - len + 3] = tmp;
+            i += len; continue;
+        }
+        int query = op == OpImageQuerySize || op == OpImageQuerySizeLod || op == OpImageQueryLevels || op == OpImageQuerySamples;
+        if (!query && op != OpName && op != OpMemberName && op != OpDecorate && op != OpMemberDecorate && i >= first_fn)
+            for (uint32_t k = 1; k < len; k++) if (w[i + k] < bound && cls[w[i + k]]) FAIL("opcode %u uses a retyped element (id %u)", op, w[i + k]);
+        if (!put_n(&o, in, len)) FAIL("out of memory");
+        i += len;
+    }
+    if (moved != (uelems | selems)) FAIL("missing constant image element at binding %u", binding);
+    o.w[3] = nb;
+    free(cls); free(bind); free(set); free(ty); free(rt); free(ptee); free(aelem); free(alen); free(cval); free(isc);
+    *out_nw = o.n; return o.w;
+fail:
+    free(cls); free(bind); free(set); free(ty); free(rt); free(ptee); free(aelem); free(alen); free(cval); free(isc); free(o.w);
+    return NULL;
+#undef FAIL
+}
+
 // vka_spv_instance: an instanced variant of a vertex or pixel shader (vka_draw.c's instanced runs, DM_VK_INSTANCE). Draws that repeat one mesh with only one uniform
 // block's offset changed become one instanced draw: every read of the block at `binding` (the translator's vec4 data[4096] constant buffer) goes to data[i + d],
 // d (vec4 units) a uint vertex input at location `loc`, fed per instance by the replay, and passed on as a flat uint output at the same location; in the pixel shader a

@@ -100,6 +100,15 @@ int main(int argc, char **argv) {   /* module c1word c1size c1binding (c1size -1
     vka_spv_c1 c1 = { (unsigned)atoi(argv[4]), (const uint8_t *)k, size < 0 ? 0 : (size_t)size }; unsigned off = 0;
     if (argc > 5) {   /* two handles: print offset:element pairs and write the rewritten module */
         unsigned offs[5], els[5]; int nh = vka_spv_uniform_images(w, nw, 8, 1, 7, 10, 64, 32, 0, size < 0 ? 0 : &c1, offs, els, 5);
+        if (argc == 7) {
+            if (nh != 2) return 2;
+            size_t words = 0; char err[200] = {0};
+            unsigned elem = 1u << els[0];
+            uint32_t *out = vka_spv_img_elem_retype(w, nw, 8, argv[6][0] == 'u' ? elem : 0,
+                argv[6][0] == 's' ? elem : 0, &words, err, sizeof err);
+            if (!out) { fprintf(stderr, "%s", err); return 3; }
+            f = fopen(argv[5], "wb"); fwrite(out, 4, words, f); fclose(f); free(out); return 0;
+        }
         for (int i = 0; i < nh; i++) printf("%u:%u ", offs[i], els[i]);
         printf("\\n"); f = fopen(argv[5], "wb"); fwrite(w, 4, nw, f); fclose(f); return 0; }
     int ok = vka_spv_uniform_image(w, nw, 8, 1, 7, 10, 64, 32, 0, size < 0 ? 0 : &c1, &off);
@@ -140,6 +149,21 @@ def main():
         consts = dict(re.findall(r'(%\d+) = OpConstant %\d+ (\d+)', dis))
         chains = [consts.get(x) for x in re.findall(r'OpAccessChain %\d+ %\d+ (%\d+)$', dis, re.M) if x in consts]
         check('rewritten accesses use their own elements, in order', chains, [el.get('16'), el.get('0')])
+        # The first image uses integer texels and the second retains its float type.
+        mixed = ASM.replace('SECOND\n', SECOND).replace('2 Rgba8', '2 Unknown')
+        mixed = mixed.replace('OpCapability Shader', 'OpCapability Shader\nOpCapability StorageImageReadWithoutFormat\nOpCapability StorageImageWriteWithoutFormat')
+        mixed = mixed.replace('%v4 =', '%xy = OpTypeVector %int 2\n%zero = OpConstantComposite %xy %i0 %i0\n%v4 =')
+        mixed = mixed.replace('OpReturn', '%v = OpImageRead %v4 %x %zero\nOpImageWrite %x %zero %v\nOpImageWrite %x2 %zero %v\nOpReturn')
+        module = build('mixed', mixed)
+        def validate(path):
+            subprocess.run(['spirv-val', '--target-env', 'vulkan1.1', path], check=True)
+        validate(module)
+        for mode, scalar in [('u', 'uint'), ('s', 'int')]:
+            run(module, '0x20', '16', '4', p('mixed-out.spv'), mode)
+            validate(p('mixed-out.spv'))
+            text = subprocess.check_output(['spirv-dis', p('mixed-out.spv')], text=True)
+            check('mixed ' + scalar, 'OpTypeImage %' + scalar + ' 2D' in text and 'OpTypeImage %float 2D' in text, True)
+            check('both writes preserved', text.count('OpImageWrite'), 2)
         for name, word, size, binding, want in cases:
             check(name, run(p('m.spv'), word, str(size), str(binding)), want)
         print('failures:', bad)
