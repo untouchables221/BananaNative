@@ -281,6 +281,24 @@ static void test_walk(void) {
     };
     dmsh_vk_entry e = {.stage = DMSH_VK_STAGE_FS, .bind_count = sizeof b / sizeof *b};
     vka_res r[32]; char why[200] = ""; int pool = 0;
+    {
+        dmsh_vk_bind addr = {.kind = DMSH_VK_KIND_SBUF_UBO, .desc = 7, .binding = 262, .count = 1,
+                             .reg = DMSH_PUSH_BANK - 3, .off = 0x28};
+        dmsh_vk_entry entry = {.stage = DMSH_VK_STAGE_FS, .bind_count = 1};
+        const uint64_t pixel = 0x1234567812340000ULL, compute = 0x10000;
+        memcpy(s.push[0] + addr.off, &pixel, 8);
+        memcpy(s.push[1] + addr.off, &compute, 8);
+        for (int i = 0; i < 5; i++) {
+            int cs = i == 1;
+            entry.stage = cs ? DMSH_VK_STAGE_CS : DMSH_VK_STAGE_FS;
+            addr.flags = i == 2 ? DMSH_VK_BF_NOSLOT : 0;
+            if (i == 3) addr.off = DMSH_PUSH_SIZE - 4;
+            if (i == 4) addr.reg = 16;
+            int got = vka_walk(&s, cs ? 5 : 1, &entry, &addr, 0, 64, NULL, NULL, r, 32, NULL, why, sizeof why);
+            CHECK(got == 1 && (i >= 2 ? r[0].what == VKA_R_NULL :
+                  r[0].what == VKA_R_BUF && r[0].addr == (cs ? compute : pixel)), "push address case %d", i);
+        }
+    }
     int n = vka_walk(&s, 1, &e, b, 0, 64, rd, NULL, r, 32, &pool, why, sizeof why);
     CHECK(n == 13, "walk: %d results (%s)", n, why);
     if (n == 13) {
