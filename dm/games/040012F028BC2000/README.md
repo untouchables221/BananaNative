@@ -8,6 +8,10 @@ Upstream's initial test paired the 5.01 executable with a mismatched RomFS. Clea
 
 The initial Mac run reached the Kaer Morhen tutorial with the mismatched dump and its workarounds. Android Prepare, boot and the Kaer Morhen tutorial still need validation with a clean retail dump on the system and Turnip drivers.
 
+On a separate Android integration a Qualcomm system compiler crashed during startup. The same device reached gameplay with Turnip. On Qualcomm proprietary drivers the profile recommends Turnip when installed. This does not install a driver or guarantee compatibility with every revision.
+
+Use segment timestamps for the game's dynamic resolution feedback. Reports read in the same submission otherwise give the same completion time and a zero interval.
+
 ## Found on this game
 
 - [REDengine 3 version 5 shader caches](../../../docs/reference/shaders.md#redengine-3-version-5-shader-caches)
