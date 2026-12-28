@@ -119,7 +119,7 @@ nxExperimentalGames.each { g ->
 }
 def shaderTotalOf = { String game -> shaderKeysOf(game).size() }
 def packProfiles = (nxGames + nxGames.collectMany(programProfiles)).unique()
-def glslcProfiles = nxGames.findAll { g ->
+def glslcProfiles = packProfiles.findAll { g ->
     def map = new File(repo, "dm/games/$g/shader_map.tsv")
     map.isFile() && map.withReader('UTF-8') { lines -> lines.lines().anyMatch { it.contains('\t/glslc_capture/') } }
 }

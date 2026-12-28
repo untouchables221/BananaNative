@@ -524,6 +524,7 @@
     <string name="prepare_manage">管理</string>
     <string name="prepare_cannot_prepare_this_dump">无法配置此游戏</string>
     <string name="prepare_preparing_is_not_finished">配置尚未完成</string>
+    <string name="prepare_capture_startup_shaders">正在捕获启动时的着色器</string>
     <string name="prepare_wait_memory">正在等待可用内存。之后会自动继续。</string>
     <string name="prepare_prepare_shaders">生成着色器？</string>
     <string name="prepare_this_pack_was_made_by">此配置由模拟引擎生成：它只是占位内容，因此不会启动游戏。因为配置及其库已完整，所以“开始游戏”可用。</string>

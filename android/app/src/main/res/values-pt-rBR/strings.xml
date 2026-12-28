@@ -526,6 +526,7 @@
     <string name="prepare_manage">Gerenciar</string>
     <string name="prepare_cannot_prepare_this_dump">Não é possível instalar este jogo</string>
     <string name="prepare_preparing_is_not_finished">A instalação não foi concluída</string>
+    <string name="prepare_capture_startup_shaders">capturando shaders de inicialização</string>
     <string name="prepare_wait_memory">Aguardando memória livre. Continuará automaticamente.</string>
     <string name="prepare_prepare_shaders">Compilar shaders?</string>
     <string name="prepare_this_pack_was_made_by">Esta instalação foi criada pelo motor simulado: é um espaço reservado, então o jogo não é iniciado. Jogar está habilitado porque a instalação e sua biblioteca estão completas.</string>

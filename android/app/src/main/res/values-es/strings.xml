@@ -526,6 +526,7 @@
     <string name="prepare_manage">Gestionar</string>
     <string name="prepare_cannot_prepare_this_dump">Este juego no se puede configurar</string>
     <string name="prepare_preparing_is_not_finished">La configuración no ha terminado</string>
+    <string name="prepare_capture_startup_shaders">capturando los shaders de inicio</string>
     <string name="prepare_wait_memory">Esperando memoria libre. Continúa sola.</string>
     <string name="prepare_prepare_shaders">¿Crear shaders?</string>
     <string name="prepare_this_pack_was_made_by">Esta configuración la hizo el motor simulado: es un marcador de posición, así que el juego no se inicia. Jugar está habilitado porque la configuración y su biblioteca están completas.</string>

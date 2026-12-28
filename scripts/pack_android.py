@@ -342,7 +342,7 @@ def unfinished_nros(out):
 
 
 def nso_build_id(path):   # the module's build ID (NSO header +0x40), as the profile's build rows name it
-    b = path.read_bytes()[:0x60]
+    with path.open('rb') as f: b = f.read(0x60)
     if b[:4] != b'NSO0': raise Error(f'{path}: not an NSO')
     return b[0x40:0x50].hex()
 
@@ -865,7 +865,7 @@ def split_shaders(a, g, vdir, pkg, parts=None, aoc=(), nros=None):   # parts: th
     if embedded:
         env.update(J='1', DM_SPLIT_DUMP='', DM_SPLIT_REUSE='', DM_SPLIT_SELECTED='0',
                    DM_SPLIT_RESUME=str(pkg.with_name('split-scan')), DM_NRO_DIR=str(nros or ''))
-        if root := os.environ.get('NX_GLSLC_ROOT'):
+        if not env.get('DM_GLSLC_CAPTURE') and (root := env.get('NX_GLSLC_ROOT')):
             capture = Path(root) / g.id / nso_build_id(ed / 'main')
             if any(capture.glob('*.glslc')): env['DM_GLSLC_CAPTURE'] = str(capture)
         rc = run_in_process(SPLIT, args, env, pkg.with_name('split.log'))

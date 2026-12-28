@@ -526,6 +526,7 @@
     <string name="prepare_manage">Gérer</string>
     <string name="prepare_cannot_prepare_this_dump">Impossible de configurer ce jeu</string>
     <string name="prepare_preparing_is_not_finished">La configuration n\'est pas terminée</string>
+    <string name="prepare_capture_startup_shaders">capture des shaders de démarrage</string>
     <string name="prepare_wait_memory">En attente de mémoire libre. La suite reprendra d\'elle-même.</string>
     <string name="prepare_prepare_shaders">Créer les shaders ?</string>
     <string name="prepare_this_pack_was_made_by">Cette configuration a été faite par le moteur simulé : c\'est un substitut, donc le jeu n\'est pas lancé. Jouer est activé car la configuration et sa bibliothèque sont complètes.</string>

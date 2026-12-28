@@ -527,6 +527,7 @@
     <string name="prepare_manage">Zarządzaj</string>
     <string name="prepare_cannot_prepare_this_dump">Nie można skonfigurować tej gry</string>
     <string name="prepare_preparing_is_not_finished">Konfiguracja nie jest ukończona</string>
+    <string name="prepare_capture_startup_shaders">przechwytywanie shaderów startowych</string>
     <string name="prepare_wait_memory">Oczekiwanie na wolną pamięć. Wznowi się samo.</string>
     <string name="prepare_prepare_shaders">Zbudować shadery?</string>
     <string name="prepare_this_pack_was_made_by">Ta konfiguracja powstała w symulowanym silniku: to atrapa, więc gra nie jest uruchamiana. Graj jest włączone, bo konfiguracja i jej biblioteka są kompletne.</string>

@@ -525,6 +525,7 @@
     <string name="prepare_manage">Verwalten</string>
     <string name="prepare_cannot_prepare_this_dump">Dieses Spiel kann nicht eingerichtet werden</string>
     <string name="prepare_preparing_is_not_finished">Die Einrichtung ist nicht abgeschlossen</string>
+    <string name="prepare_capture_startup_shaders">Start-Shader werden erfasst</string>
     <string name="prepare_wait_memory">Warte auf freien Arbeitsspeicher. Es geht automatisch weiter.</string>
     <string name="prepare_prepare_shaders">Shader bauen?</string>
     <string name="prepare_this_pack_was_made_by">Diese Einrichtung wurde von der simulierten Engine erstellt: Sie ist ein Platzhalter, daher wird das Spiel nicht gestartet. „Spielen“ ist aktiv, weil die Einrichtung und ihre Bibliothek vollständig sind.</string>

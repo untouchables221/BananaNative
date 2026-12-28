@@ -527,6 +527,7 @@
     <string name="prepare_manage">Керування</string>
     <string name="prepare_cannot_prepare_this_dump">Цю гру неможливо налаштувати</string>
     <string name="prepare_preparing_is_not_finished">Налаштування не завершено</string>
+    <string name="prepare_capture_startup_shaders">захоплення шейдерів під час запуску</string>
     <string name="prepare_wait_memory">Очікування вільної пам’яті. Процес продовжиться сам.</string>
     <string name="prepare_prepare_shaders">Зібрати шейдери?</string>
     <string name="prepare_this_pack_was_made_by">Цю конфігурацію створено симульованим рушієм: це заглушка, тому гра не запускається. Кнопка «Грати» активна, оскільки конфігурація та її бібліотека повні.</string>

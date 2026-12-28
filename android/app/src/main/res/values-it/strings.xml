@@ -526,6 +526,7 @@
     <string name="prepare_manage">Gestisci</string>
     <string name="prepare_cannot_prepare_this_dump">Impossibile configurare questo gioco</string>
     <string name="prepare_preparing_is_not_finished">La configurazione non è terminata</string>
+    <string name="prepare_capture_startup_shaders">acquisizione degli shader di avvio</string>
     <string name="prepare_wait_memory">In attesa di memoria libera. Riprenderà automaticamente.</string>
     <string name="prepare_prepare_shaders">Creare gli shader?</string>
     <string name="prepare_this_pack_was_made_by">Questa configurazione è stata creata dal motore simulato: è un segnaposto, quindi il gioco non viene avviato. «Gioca» è attivo perché la configurazione e la sua libreria sono complete.</string>

@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 struct decoder {
@@ -36,11 +37,14 @@ static void *serve(void *data) {
     if (log < 0 || dup2(log, STDERR_FILENO) < 0)
         _exit(1);
     if (job->capture) {
-        char save[1024];
+        // The host creates cache and system-data siblings of DM_TEMP. Keep them
+        // inside the per-boot directory so Prepare removes them with the save.
+        char save[1024], temp[1024];
         if (snprintf(save, sizeof save, "%s/save", job->state) >= (int)sizeof save ||
-            dup2(log, STDOUT_FILENO) < 0 || chdir(job->state) != 0 ||
+            snprintf(temp, sizeof temp, "%s/temp", job->state) >= (int)sizeof temp ||
+            mkdir(temp, 0700) != 0 || dup2(log, STDOUT_FILENO) < 0 || chdir(job->state) != 0 ||
             setenv("DM_ROMFS", job->romfs, 1) || setenv("DM_SAVE", save, 1) ||
-            setenv("DM_ROOT", job->state, 1) || setenv("DM_TEMP", job->state, 1) ||
+            setenv("DM_ROOT", job->state, 1) || setenv("DM_TEMP", temp, 1) ||
             setenv("DM_GLSLC_CAPTURE", job->capture, 1) || setenv("DM_VK_LAYER", "0", 1) ||
             setenv("DM_AUDIO", "0", 1) || setenv("DM_AUDIO_VOLUME", "0", 1))
             _exit(1);

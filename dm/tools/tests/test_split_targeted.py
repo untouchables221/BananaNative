@@ -192,6 +192,23 @@ class Targeted(unittest.TestCase):
         t, said = self.split('targeted2', True)
         self.assertIn("made a shader_map.tsv that differs from the profile's", said)
 
+    def test_corrected_glslc_capture_retries_the_targeted_scan(self):
+        from dm.tools.tests.test_split_gzip import fz
+        capture = self.tmp / 'glslc_capture' / '0123456789abcdef.glslc'
+        capture.parent.mkdir()
+        scan = self.tmp / 'scan'
+        with mock.patch.dict(os.environ, DM_GLSLC_CAPTURE=str(capture.parent)):
+            capture.write_bytes(fz.glslc([vs(3)]))
+            full, _ = self.split('full', False)
+            self.profile_from(full)
+            capture.write_bytes(fz.glslc([vs(4)]))
+            self.split('wrong', True, scan)
+            self.assertTrue((scan / 'targeted.failed').exists())
+            capture.write_bytes(fz.glslc([vs(3)]))
+            fixed, log = self.split('fixed', True, scan)
+            self.assertIn("targeted split: its tables are the profile's", log)
+            self.same(full, fixed)
+
     def test_a_copy_that_pairs_anew_takes_the_full_scan(self):
         self.write('Zdup/cross.bnsh', bnsh(vs(1), ps(2)))   # no shader of its own, but a pair no other file has
         full, _ = self.split('full', False); self.profile_from(full)
