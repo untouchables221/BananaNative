@@ -1617,6 +1617,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - A shader declaring 4,752 bytes gets space for only 1,024 words. → [NVN2 compute spills exceed a fixed 4 KiB private array](../reference/shaders.md#nvn2-compute-spills-exceed-a-fixed-4-kib-private-array)
 - A full-screen compute dispatch takes most of a frame on Qualcomm before 512.800, even with a warm pipeline cache. → [Slow native shuffles on older Qualcomm drivers](../reference/shaders.md#slow-native-shuffles-on-older-qualcomm-drivers)
 - Process memory grows throughout pipeline preparation, especially on Turnip with large compute libraries. → [Two compute modules resident per shuffle kernel](../reference/shaders.md#two-compute-modules-resident-per-shuffle-kernel)
+- vertex shaders with dozens of raw global memory (`GMEM_MAP`) helper calls inline pool-table binary searches at every call site, inflating `ir3` register/PrivateMemory pressure, compile times, and vertex cost on Mesa Turnip without requiring a `DMSH_VK_CHAIN` bump on already-built libraries. → [Vertex global memory lookups replayed on miss in the Vulkan replay (Android)](../reference/shaders.md#vertex-global-memory-lookups-replayed-on-miss-in-the-vulkan-replay-android)
 
 ## Cheats on a Switch
 
