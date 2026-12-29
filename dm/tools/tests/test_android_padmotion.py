@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parents[3] / 'android/app/src/main/java/dev/nxnative/android/PadMotion.java'
+JAVA = Path(__file__).resolve().parents[3] / 'android/app/src/main/java/dev/nxnative/android'
+SRC = [JAVA / 'PadMotion.java', JAVA / 'MotionAxes.java', JAVA / 'MotionSource.java']
 
 STUBS = {
     'android.os.Looper': 'public class Looper { public static Looper getMainLooper() { return new Looper(); } }',
@@ -40,6 +41,7 @@ public record Sensor(int type) {
     public static final int TYPE_ACCELEROMETER = 1, TYPE_GYROSCOPE = 4, TYPE_ALL = -1;
     public int getType() { return type; }
     public String getName() { return "sensor"; }
+    public int getVersion() { return 0; }
 }""",
     'android.hardware.SensorEvent': 'public class SensorEvent { public Sensor sensor; public float[] values; }',
     'android.hardware.SensorEventListener': """
@@ -71,6 +73,7 @@ public class InputDevice {
     private final SensorManager sensors = new SensorManager();
     public SensorManager getSensorManager() { return sensors; }
     public int getVendorId() { return 0; }
+    public int getProductId() { return 0; }
     public String getName() { return "pad"; }
 }""",
     'dev.nxnative.android.Native': """
@@ -142,7 +145,7 @@ public class MotionTest {
 class PadMotionJvm(unittest.TestCase):
     def test_reconnect(self):
         with tempfile.TemporaryDirectory() as d:
-            sources = [SRC]
+            sources = list(SRC)
             for name, body in {**STUBS, 'dev.nxnative.android.MotionTest': TEST}.items():
                 package, _, cls = name.rpartition('.')
                 src = Path(d) / (cls + '.java')

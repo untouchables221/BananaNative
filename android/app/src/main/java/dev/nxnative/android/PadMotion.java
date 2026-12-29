@@ -124,8 +124,9 @@ final class PadMotion {
 
     private void lookup(Connection c, boolean lastCheck) {
         if (c.pad != null) return;
-        InputDevice pd = InputDevice.getDevice(c.padId);
-        InputDevice sd = c.padId == c.sensorId ? pd : InputDevice.getDevice(c.sensorId);
+        int padId = c.padId, sensorId = c.sensorId;
+        InputDevice pd = InputDevice.getDevice(padId);
+        InputDevice sd = padId == sensorId ? pd : InputDevice.getDevice(sensorId);
         if (sd == null) return;
         SensorManager sm = sd.getSensorManager();
         Sensor acc = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
