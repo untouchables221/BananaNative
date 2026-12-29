@@ -327,6 +327,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - A memory allocation failure can replace a live tracking array with a null pointer or leave a segment reference without an owner. → [A failed placement table allocation loses live entries](../reference/memory.md#a-failed-placement-table-allocation-loses-live-entries)
 - A frame stalls while placing a pool even when the copy time is short. → [Repeated placements and give-back waits](../reference/memory.md#repeated-placements-and-give-back-waits)
 - Repeated lookups outside placed segments take the segment lock and aligned pool requests repeatedly scan every pool. → [Repeated misses on unmapped Vulkan addresses](../reference/memory.md#repeated-misses-on-unmapped-vulkan-addresses)
+- Readiness fails with `ext.VK_EXT_map_memory_placed: not reported`, and the existing `VK_KHR_external_memory_fd` (`OPAQUE_FD`) fallback also fails with `-8` (`VK_ERROR_FEATURE_NOT_PRESENT`) on stock Mali drivers (issue #565) or cannot be exported on drivers whose placed remap probe fails (issue #437). Previously, `vka_fd_probe()` only checked CPU-to-CPU aliasing without verifying bidirectional GPU-to-alias DMA coherence, and did not fall back to `HOST_COHERENT` uncached memory types when a `HOST_CACHED` type failed coherence. → [Drivers without placed maps or `OPAQUE_FD` export (Android)](../reference/memory.md#drivers-without-placed-maps-or-opaque_fd-export-android)
 
 ## Threads
 
