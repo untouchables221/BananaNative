@@ -1,12 +1,12 @@
 # Mario Tennis Fever (`0400D4201C6EA000`)
 
-Experimental. On the tested phone a whole tournament (about 16 minutes) ran at 60 fps on a Turnip driver. Qualcomm's own driver is not recommended for this game: it stalls the GPU for about a quarter of a second at times and shows dark patches on the player intros. The first Prepare is long.
+Supported. On the tested phone a whole tournament (about 16 minutes) ran at 60 fps on a Turnip driver. Qualcomm's own driver is not recommended for this game: it stalls the GPU for about a quarter of a second at times and shows dark patches on the player intros. The first Prepare is long.
 
 ## At a glance
 
 | | |
 |---|---|
-| Status | Experimental |
+| Status | Supported |
 | Version | update 327680 (1.1.1) |
 | Frame rate | 60 fps median on Turnip (Mainline v32) on an Odin 3 (Adreno 830), 56.6 at the lowest, over about 16.5 minutes |
 | Driver | Turnip. Qualcomm V@0800.72 had kernel GPU hangs of about 250 ms and one lost device after four minutes |

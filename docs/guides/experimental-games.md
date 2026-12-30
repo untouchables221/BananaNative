@@ -16,25 +16,6 @@ Back to the [guides](README.md).
   makes this slower. Changing the GPU driver starts the cache again for that driver.
 - Details for contributors: [its game note](../../dm/games/0400486024DEC000/README.md).
 
-## Mario Tennis Fever (`0400D4201C6EA000`)
-
-- **State:** plays. On the author's phone it ran a whole tournament (about 16 minutes) at 60 fps on a Turnip driver.
-- **First Prepare:** long. The game has 35,045 shaders; the archive unpack runs as native code on the phone, so the shader split takes minutes, but the translation still takes a while. Keep the phone charged and let it finish.
-- **Known problems:** on Qualcomm's own driver the GPU stalls for about a quarter of a second at times and the player intros show dark patches. A Turnip driver is the way to go ([GPU drivers](gpu-drivers.md)).
-- Details for contributors: [its game note](../../dm/games/0400D4201C6EA000/README.md).
-
-## Super Mario Bros. Wonder - Nintendo Switch 2 Edition (`040015100B514001`)
-
-- **State:** new. It reached a first course at 30 fps on one phone with a Turnip driver (about 9.5 minutes of play). The system driver and other phones are not tested.
-- **Your dump:** the Switch 2 Edition is program 1 of the game. Prepare needs a dump folder that holds it (`updates/<version>/program/1/`); a `.nup` holds the original program 0 only, so it cannot give you the edition yet. The game's page switches between the two editions; both share one save.
-- Details for contributors: [its game note](../../dm/games/040015100B514001/README.md).
-
-## Super Mario Odyssey - Nintendo Switch 2 Edition (`0400000000010000`)
-
-- The 1.4.1 base dump reached Cap Kingdom on an AYN Thor with the system driver and Turnip. The profile uses the game's own 60 fps target. Opening gameplay on the Thor ran below that target.
-- With **Shaders while playing** enabled by default, the launcher builds missing shaders from the dump during play. Parts of the opening can be missing while the shaders compile. **Build all** targets the full 66,059-shader map. The phone tests covered on-demand startup and gameplay with a 2,824-shader opening library.
-- Details for contributors are in [the game note](../../dm/games/0400000000010000/README.md).
-
 ## Splatoon Raiders (`0400380020056000`)
 
 - **State:** not playable yet. It boots and runs, but at a very low frame rate. It ships so that people can test it and help.

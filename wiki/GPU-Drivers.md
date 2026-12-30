@@ -13,7 +13,7 @@ Per the project's guide and game notes (not every game has been compared on both
 | Mario Kart World (`0400C3F00006E000`) | not compared yet |
 | Pokémon Pokopia (`0400A3A01EE4C000`) | both, about 60 fps on each |
 | Zelda: Ocarina of Time (`0400486024DEC000`, experimental) | plays on both; Turnip is 1.5-2x slower here, and the app warns when a Turnip driver is picked for it; see its page |
-| Mario Tennis Fever (`0400D4201C6EA000`, experimental) | Turnip; the system driver stalls and shows dark patches |
+| Mario Tennis Fever (`0400D4201C6EA000`) | Turnip; the system driver stalls and shows dark patches |
 | Splatoon Raiders (`0400380020056000`, experimental) | a white scene was seen on System: try Turnip |
 
 ### A Qualcomm driver build we recommend

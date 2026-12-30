@@ -1,9 +1,8 @@
 # What this game needs of an Android phone, for the launcher's readiness check (android/README.md "Readiness check"; the format in dm/games/README.md "Readiness rows").
 # A status row also marks the game as supported on Android: gradle.properties' nxGames builds every such profile into the APK (dm/tools/tests/test_android_games.py).
 
-# Experimental: boots and plays on an Odin 3 (Adreno 830; pull request 268): a whole tournament at 60 fps on Turnip v32, GPU stalls and dark patches on Qualcomm's own driver
-# (the note). No memory row until a phone run measures it.
-status	bring-up
+# A full tournament ran at 60 fps on an Odin 3 with Turnip v32. Qualcomm drivers can stall and show dark patches.
+status	playable
 
 # The shader library's needs (dm/tools/library_caps.py on the library of VK chain 65883461079b: 35,045 modules): 104 geometry shader modules, every vertex module (6,915) takes draw
 # parameters, 4 modules write and 3 read storage images without a format, 2 hull and 2 domain modules use tessellation; the largest compute shared memory is 1 KiB, no mesh programs.

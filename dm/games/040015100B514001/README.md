@@ -1,6 +1,6 @@
 # Super Mario Bros. Wonder - Nintendo Switch 2 Edition (`040015100B514001`)
 
-Program 1 of application `010015100B514000`, display version 1.2.1 (update v327680), SDK 21.4.1 (Ounce). The Switch 2 Edition is another program beside the original game, [Super Mario Bros. Wonder](../010015100B514000/README.md) (program 0), which keeps its own profile: its own main (`ec47e6f8846d2a7b6892e2682845c725`), sdk (`31945f745022d0232d2562252641b3d3`) and `subsdk0` (NintendoSDK_movie), and NVN2. Status: **bring-up, playable**: on an AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Turnip) it runs from a dump folder with the edition switch through the intro and a first course at 30 fps (2026-11-14, 9.5 minutes of play, the application's save; see Open).
+Program 1 of application `010015100B514000`, display version 1.2.1 (update v327680), SDK 21.4.1 (Ounce). The Switch 2 Edition is another program beside the original game, [Super Mario Bros. Wonder](../010015100B514000/README.md) (program 0), which keeps its own profile: its own main (`ec47e6f8846d2a7b6892e2682845c725`), sdk (`31945f745022d0232d2562252641b3d3`) and `subsdk0` (NintendoSDK_movie), and NVN2. **Supported on Android.** On an AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Turnip) it runs from a dump folder with the edition switch through the intro and a first course at 30 fps (2026-11-14, 9.5 minutes of play, the application's save; see Open).
 
 ## What it needs
 

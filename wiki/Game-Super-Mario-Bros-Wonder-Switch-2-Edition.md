@@ -1,12 +1,12 @@
 # Super Mario Bros. Wonder - Nintendo Switch 2 Edition (`040015100B514001`)
 
-Experimental. It reached a first course at 30 fps with a Turnip driver on one phone (about 9.5 minutes of play). The system driver and other phones have not been tested. The Switch 2 Edition is a separate program of the game, so your dump folder must contain it.
+Supported. It reached a first course at 30 fps with a Turnip driver on one phone (about 9.5 minutes of play). The system driver and other phones have not been tested. The Switch 2 Edition is a separate program of the game, so your dump folder must contain it.
 
 ## At a glance
 
 | | |
 |---|---|
-| Status | Experimental |
+| Status | Supported |
 | Version | update 327680 (1.2.1), program 1 |
 | Frame rate | 30 fps on one AYN Thor (Adreno 740) with Turnip; not measured elsewhere |
 | Driver | Turnip tested; system driver not tested |

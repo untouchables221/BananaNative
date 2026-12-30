@@ -321,7 +321,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Super Mario Galaxy 2](0100FD8022DAA000/README.md) | `0100FD8022DAA000` | 1.4.0 | 18.3.5 | NERD's Hagi Wii layer (recompiled PowerPC) | Vulkan |
 | [Super Mario Galaxy 2 – Nintendo Switch 2 Edition](0400FD8022DAA000/README.md) | `0400FD8022DAA000` | 1.4.0 (provisional) | 20.5.16 (Ounce) | NERD's Hagi Wii layer (recompiled PowerPC) | Vulkan |
 | [Super Mario Odyssey](0100000000010000/README.md) | `0100000000010000` | 1.4.1 | 7.3.2 | Nintendo EPD (sead / agl, NintendoWare) | NVN |
-| [Super Mario Odyssey - Nintendo Switch 2 Edition](0400000000010000/README.md) | `0400000000010000` | 1.4.1 (base, Android experimental) | 20.5.4 (Ounce) | Nintendo EPD (sead / agl, NintendoWare) | NVN2 |
+| [Super Mario Odyssey - Nintendo Switch 2 Edition](0400000000010000/README.md) | `0400000000010000` | 1.4.1 (base, Switch 2) | 20.5.4 (Ounce) | Nintendo EPD (sead / agl, NintendoWare) | NVN2 |
 | [Super Mario Party Jamboree](0100965017338000/README.md) | `0100965017338000` | 2.3.0 | 17.5.9 | NintendoWare Bezel Engine 2.9 | NVN |
 | [Super Mario Party Jamboree - Nintendo Switch 2 Edition + Jamboree TV](0400965017338001/README.md) | `0400965017338001` | 2.3.0 (Switch 2) | 20.5.8 (Ounce) | NintendoWare Bezel Engine | NVN2 |
 | [Super Mario RPG](0100BC0018138000/README.md) | `0100BC0018138000` | 1.0.1 | 14.3.1 | Unity 2021.3.15f1 IL2CPP, CRIWARE | NVN |

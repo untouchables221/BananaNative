@@ -36,7 +36,7 @@ From the title: `L+R`, then four separate `A` presses select Championship, the f
 
 ## Android
 
-Played with the Android app on the AYN Odin 3 (Adreno 830, 24 GB), on the phone's own driver and on Turnip v32 (2026-11-19): title, menus and races, about 60 fps. A race in Docked (1080p) takes about 14.5 ms of GPU time (DLSS 960x540 to 1920x1080 on the stand-in, GSR 2); in Handheld about 12.3 ms (640x360 to 1920x1080). Memory: the host's footprint up to about 1 GB on the phone's driver and 3 GB on Turnip, GPU memory up to about 4.6 GB ([readiness.tsv](readiness.tsv)).
+**Supported on Android.** Tested on the AYN Odin 3 (Adreno 830, 24 GB), on the phone's own driver and on Turnip v32 (2026-11-19): title, menus and races, about 60 fps. A race in Docked (1080p) takes about 14.5 ms of GPU time (DLSS 960x540 to 1920x1080 on the stand-in, GSR 2); in Handheld about 12.3 ms (640x360 to 1920x1080). Memory: the host's footprint up to about 1 GB on the phone's driver and 3 GB on Turnip, GPU memory up to about 4.6 GB ([readiness.tsv](readiness.tsv)).
 
 - **Pack (resolved, #566).** The Vulkan build for v262144 now translates all 2,976 shaders, including the 31 task and 31 mesh programs previously excluded by [the delta manifest](vk_delta.tsv). The tested gameplay route made no mesh draws, so rendering on that path remains unverified.
 - **Choices.** Docked (1080p) and Handheld from the `graphics_scale` rows, and the Upscaler row (`dlss_standin`): see [Graphics on Android](#graphics-on-android).

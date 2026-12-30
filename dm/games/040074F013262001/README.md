@@ -2,7 +2,7 @@
 
 Program 1 of `010074F013262000`, update v786432 (3.0.0). SDK 21.4.4 built for the Switch 2 (`Ounce`), NVN2 with DLSS. Monolith's engine, the same family as [Xenoblade Chronicles 3](../010074F013262000/README.md) (Switch 1) and [Xenoblade Chronicles X: Definitive Edition](../0100453019AA8000/README.md). Modules `main`, `sdk`, `subsdk0` and `subsdk3` (the SDK's movie modules); `subsdk1` (`NintendoSDK_DLSS`) and `subsdk2` (CUDA) are not loaded.
 
-**Status on Android (current):** experimental (`status bring-up`). Played on an Adreno 830 tablet (16 GB) with Turnip: the intro cutscene, a New Game up to player control, fast travel around the world with an endgame save and battles; Future Redeemed (the add-on story) starts and plays (a short test). No full play-through. Tags: **[V]** read from the game files or measured on a phone, **[I]** inferred.
+**Status on Android (current):** Supported (`status playable`). Played on an Adreno 830 tablet (16 GB) with Turnip: the intro cutscene, a New Game up to player control, fast travel around the world with an endgame save and battles; Future Redeemed (the add-on story) starts and plays (a short test). No full play-through. Tags: **[V]** read from the game files or measured on a phone, **[I]** inferred.
 
 ## What it needs
 
@@ -24,7 +24,7 @@ Program 1 of `010074F013262000`, update v786432 (3.0.0). SDK 21.4.4 built for th
 | `recommend driver.id=8 driver=18` | `game.tsv` | [V] Turnip over the phone's own Qualcomm driver ([Recommended settings](#recommended-settings)) |
 | `recommend any upscaler=fsr3` | `game.tsv` | FSR 3.1 as the Upscaler on every phone: the play tests ran with it ([Recommended settings](#recommended-settings)) |
 | `languages` | `game.tsv` | [V] the nine languages the game ships; en-US reaches it as en-GB ([Open](#open)) |
-| `status bring-up` | [`readiness.tsv`](readiness.tsv) | experimental: played on one tablet |
+| `status playable` | [`readiness.tsv`](readiness.tsv) | Supported on Android with Turnip |
 
 `name` (the NACP title is "Xenoblade Chronicles 3"; the suffix follows Kirby's Switch 2 Edition profile), `pad_layout`, `zip_store`, `romfs_marker` and `shader_groups` follow the Switch 1 profile [I].
 

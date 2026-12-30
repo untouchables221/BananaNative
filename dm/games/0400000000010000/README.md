@@ -1,6 +1,6 @@
 # Super Mario Odyssey - Nintendo Switch 2 Edition (`0400000000010000`)
 
-Experimental Android profile for the standalone Switch 2 application. The archive contains only its base snapshot (`v0`), with display version 1.4.1 in the control metadata. It uses Nintendo EPD's sead and agl engine with NintendoWare and SDK 20.5.4 (Ounce). The profile loads `main`, `subsdk0` (NintendoSDK_movie), and `sdk`. The [Switch 1 release](../0100000000010000/README.md) has its own title ID and builds.
+The standalone Switch 2 application is **Supported** on Android. The archive contains only its base snapshot (`v0`), with display version 1.4.1 in the control metadata. It uses Nintendo EPD's sead and agl engine with NintendoWare and SDK 20.5.4 (Ounce). The profile loads `main`, `subsdk0` (NintendoSDK_movie), and `sdk`. The [Switch 1 release](../0100000000010000/README.md) has its own title ID and builds.
 
 ## Files and shaders
 

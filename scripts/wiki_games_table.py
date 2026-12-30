@@ -46,9 +46,10 @@ def readme_status():
     """Title ID -> (status, note) from the player table in .github/README.md."""
     out = {}
     for line in (ROOT / ".github" / "README.md").read_text(encoding="utf-8").splitlines():
-        m = re.match(r"\| (.+?) \(`([0-9A-F]{16})`\) \| (.+?) \| (Supported|Experimental) \| (.*) \|$", line)
+        m = re.fullmatch(r"\| \[.+?\]\((?:\.\./)?dm/games/([0-9A-F]{16})/README\.md\) \| (.*?) \| (Supported|Experimental|Bring-up)(?: \| (.*?))? \|", line)
         if m:
-            out[m.group(2)] = (m.group(4), m.group(5), m.group(3))
+            tid, version, status, note = m.groups()
+            out[tid] = ("Experimental" if status == "Bring-up" else status, note or "", version)
     return out
 
 
